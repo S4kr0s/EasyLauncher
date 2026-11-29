@@ -194,7 +194,8 @@ jobs:
           overlay-args: --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure
       - name: Keep the old build
         shell: bash
-        run: mkdir -p "$RUNNER_TEMP/old" && cp -R target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/old/"
+        # Moved, not copied: the next build writes into the same folder, and each folder must hold one version.
+        run: mkdir -p "$RUNNER_TEMP/old" && mv target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/old/"
       - name: Build the next patch version
         shell: bash
         working-directory: app
