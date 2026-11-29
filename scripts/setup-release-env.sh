@@ -4,6 +4,9 @@
 #   scripts/setup-release-env.sh           create or update it
 #   scripts/setup-release-env.sh --check   read it back; exits 1 unless only v* tags may use it
 #                                          and no signing secret is left at repository level
+#   scripts/setup-release-env.sh --check-env
+#                                          only the environment part (set-apple-secrets.sh, which runs
+#                                          before the old repository-level secrets are dropped)
 #   scripts/setup-release-env.sh --drop-repo-secrets
 #                                          delete repository-level APPLE_*, TAURI_SIGNING_* and AZURE_*
 #                                          secrets (any workflow on any branch could read those); asks first
@@ -31,6 +34,7 @@ check_repo_secrets() {
 }
 
 if [ "${1:-}" = "--check" ]; then check && check_repo_secrets; exit; fi
+if [ "${1:-}" = "--check-env" ]; then check; exit; fi
 
 if [ "${1:-}" = "--drop-repo-secrets" ]; then
   left=$(repo_secrets)

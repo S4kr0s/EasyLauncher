@@ -12,7 +12,7 @@ identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer I
 [ -n "$identity" ] || { echo "No 'Developer ID Application' certificate in your keychain." >&2; exit 1; }
 echo "Repo:     $repo"
 echo "Identity: $identity"
-"$(dirname "$0")/setup-release-env.sh" --check >/dev/null || { echo "Run scripts/setup-release-env.sh first." >&2; exit 1; }
+"$(dirname "$0")/setup-release-env.sh" --check-env >/dev/null || { echo "Run scripts/setup-release-env.sh first." >&2; exit 1; }
 
 p12=${1:-}
 if [ -z "$p12" ]; then

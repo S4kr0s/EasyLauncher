@@ -29,11 +29,12 @@ else
   read -rsp "Its password: " pw; echo
 fi
 
-# Tauri's .pub file is base64 of the minisign public key; updater.pub keeps the plain minisign text.
-base64 --decode < "$key.pub" > "$pub"
-head -2 "$pub"
-
+# Upload first: updater.pub blocks a rerun, so it is written only once both secrets are set.
 gh secret set TAURI_SIGNING_PRIVATE_KEY --env release < "$key"
 printf '%s' "$pw" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
+
+# Tauri's .pub file is base64 of the minisign public key; updater.pub keeps the plain minisign text.
+base64 --decode < "$key.pub" > "$pub.tmp" && mv "$pub.tmp" "$pub"
+head -2 "$pub"
 echo
 echo "Done. Now: back up $key and its password, then commit $pub."

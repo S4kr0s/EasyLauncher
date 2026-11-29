@@ -16,6 +16,8 @@ export type FoundUpdate = {
 
 /** Longest a download may take: a server that stalls mid-file must not hold the app reserved forever. */
 export const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
+/** Longest the latest.json request may take, so a stalled server does not leave Settings in "Checking". */
+export const CHECK_TIMEOUT_MS = 30_000;
 
 export type UpdaterDeps = {
   /** False when this build has no updater config; nothing is ever requested then. */
