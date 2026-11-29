@@ -4,7 +4,8 @@ A small launcher you hand to friends. They install it, see your projects, press
 **Play**. When you change the modpack, they get the update on their next Play, and
 their keybinds, map data, options and config tweaks stay where they were.
 
-- **Platforms:** macOS and Windows (Tauri 2: a 5 MB download, no Electron).
+- **Platforms:** macOS 11 or newer and Windows 10/11 (Tauri 2: a small download, no Electron).
+  English and German; the app follows the system language.
 - **Minecraft:** vanilla (also `latest-release` / `latest-snapshot` rolling), Fabric,
   Quilt, Forge, NeoForge. Java is downloaded per version from Mojang. Microsoft and
   offline accounts. Per-project RAM, Java, JVM arguments, window size.
@@ -52,3 +53,45 @@ Build-time settings (environment variables):
 
 `EASYLAUNCHER_HOME` (runtime) moves the data folder, which defaults to
 `~/Library/Application Support/EasyLauncher` or `%APPDATA%\EasyLauncher`.
+
+## Updates
+
+EasyLauncher checks [GitHub Releases](https://github.com/S4kr0s/EasyLauncher/releases) for a new version
+when it starts, and when you press **Check for updates** in Settings. Turn the start-up check off with
+**Check for updates automatically**. Updates are signed; the app refuses one whose signature doesn't match.
+On Windows the installer closes EasyLauncher while it runs.
+
+## Privacy
+
+EasyLauncher has no account of its own, no server, no analytics and no ads. It connects only to:
+
+- `s4kr0s.github.io`: the default hub
+- `piston-meta.mojang.com`: Minecraft versions
+- `launchermeta.mojang.com`: Minecraft versions
+- `piston-data.mojang.com`: Minecraft and Java files
+- `libraries.minecraft.net`: Minecraft libraries
+- `resources.download.minecraft.net`: Minecraft assets
+- `meta.fabricmc.net`: Fabric loader
+- `meta.quiltmc.org`: Quilt loader
+- `maven.minecraftforge.net`: Forge loader
+- `files.minecraftforge.net`: Forge versions
+- `maven.neoforged.net`: NeoForge loader
+- `api.modrinth.com`: mod files from Modrinth
+- `www.curseforge.com`: download pages, opened in your browser
+- `login.microsoftonline.com`: Microsoft sign-in
+- `www.microsoft.com`: the sign-in code page, opened in your browser
+- `user.auth.xboxlive.com`: Xbox sign-in for Minecraft
+- `xsts.auth.xboxlive.com`: Xbox sign-in for Minecraft
+- `api.minecraftservices.com`: your Minecraft profile
+- `github.com`: update checks
+- `release-assets.githubusercontent.com`: update downloads
+- the hub and pack links you add, the file links in those packs, and the image links in them.
+
+Microsoft sign-in tokens stay in the data folder on your computer.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+and in the app's About window.
+
+EasyLauncher is unofficial and not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Studios.

@@ -1,0 +1,11 @@
+name: Feature request
+description: An idea for EasyLauncher.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: What you want to do and why. Who would use it?
+    validations:
+      required: true

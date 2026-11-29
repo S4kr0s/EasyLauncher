@@ -1,0 +1,44 @@
+name: Build the app
+description: Toolchains, npm ci, the Tauri config overlay (scripts/tauri-overlay.mjs) and tauri build. Used by the PR, end-to-end and release builds.
+inputs:
+  tauri-args:
+    description: Extra arguments for tauri build (target, bundles).
+    default: ""
+  rust-targets:
+    description: Extra Rust targets to install.
+    default: ""
+  overlay-args:
+    description: Arguments for scripts/tauri-overlay.mjs.
+    default: ""
+  features:
+    description: Cargo features of the app crate.
+    default: ""
+  overlay-file:
+    description: Where the overlay is written.
+    default: overlay.json
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: app/package-lock.json
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.rust-targets }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.features }}
+    - run: npm ci
+      shell: bash
+      working-directory: app
+    - name: Tauri config overlay
+      shell: bash
+      run: node scripts/tauri-overlay.mjs ${{ inputs.overlay-args }} --out "$RUNNER_TEMP/${{ inputs.overlay-file }}" && cat "$RUNNER_TEMP/${{ inputs.overlay-file }}"
+    - name: tauri build
+      shell: bash
+      working-directory: app
+      env:
+        FEATURES: ${{ inputs.features }}
+      run: npx tauri build ${{ inputs.tauri-args }} --config "$RUNNER_TEMP/${{ inputs.overlay-file }}" ${FEATURES:+--features "$FEATURES"}

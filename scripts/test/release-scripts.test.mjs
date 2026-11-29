@@ -1,0 +1,163 @@
+// node --test 'scripts/test/*.test.mjs'
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { check } from "../check-version.mjs";
+import { overlay, parse, ENDPOINT } from "../tauri-overlay.mjs";
+import { build } from "../latest-json.mjs";
+import { verifyData } from "../verify-minisign.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..", "..");
+const fx = (n) => join(here, "fixtures", n);
+const tmp = () => mkdtempSync(join(tmpdir(), "ezl test ä "));
+const pub = fx("throwaway.key.pub");
+
+// ---- check-version ----
+
+function versionTree() {
+  const dir = tmp();
+  for (const f of ["Cargo.toml", "Cargo.lock", "app/package.json", "app/package-lock.json", "app/src-tauri/tauri.conf.json"]) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    copyFileSync(join(root, f), join(dir, f));
+  }
+  const edit = (f, fn) => writeFileSync(join(dir, f), fn(readFileSync(join(dir, f), "utf8")));
+  return { dir, edit };
+}
+
+test("check-version: the repository agrees with itself", () => {
+  const { version, problems } = check(root);
+  assert.deepEqual(problems, []);
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(check(root, `v${version}`).problems, []);
+});
+
+test("check-version: each place that drifts is named", () => {
+  const { version } = check(root);
+  const cases = [
+    ["app/package.json", (t) => t.replace(`"version": "${version}"`, '"version": "9.9.9"'), /app\/package\.json is 9\.9\.9/],
+    ["app/package-lock.json", (t) => t.replace(`"version": "${version}"`, '"version": "9.9.9"'), /package-lock\.json is 9\.9\.9/],
+    ["Cargo.lock", (t) => t.replace(`name = "ezl"\nversion = "${version}"`, 'name = "ezl"\nversion = "9.9.9"'), /Cargo\.lock ezl is 9\.9\.9/],
+    ["Cargo.lock", (t) => t.replace(`name = "easylauncher-core"\nversion = "${version}"`, 'name = "easylauncher-core"\nversion = "9.9.9"'), /easylauncher-core is 9\.9\.9/],
+    ["app/src-tauri/tauri.conf.json", (t) => t.replace("{", '{\n  "version": "1.0.0",'), /tauri\.conf\.json version \(must be absent\) is 1\.0\.0 \(set\)/],
+    ["Cargo.toml", (t) => t.replace(`version = "${version}"`, 'version = "one"'), /no valid workspace version/],
+  ];
+  for (const [file, fn, want] of cases) {
+    const { dir, edit } = versionTree();
+    edit(file, fn);
+    const { problems } = check(dir);
+    assert.ok(problems.some((p) => want.test(p)), `${file}: ${problems.join("; ")}`);
+  }
+});
+
+test("check-version: a tag must match", () => {
+  const { version } = check(root);
+  assert.match(check(root, "v0.0.1").problems.join(), /tag v0\.0\.1 does not match/);
+  assert.match(check(root, version).problems.join(), /expected v/);
+});
+
+// ---- tauri-overlay ----
+
+test("overlay: no options gives a build without an updater", () => {
+  assert.deepEqual(overlay({}, {}), {});
+});
+
+test("overlay: --updater configures the plugin, artifacts and the GitHub endpoint", () => {
+  const o = overlay({ updater: pub }, {});
+  assert.equal(o.bundle.createUpdaterArtifacts, true);
+  assert.deepEqual(o.plugins.updater.endpoints, [ENDPOINT]);
+  assert.equal(o.plugins.updater.windows.installMode, "passive");
+  assert.equal(Buffer.from(o.plugins.updater.pubkey, "base64").toString().split("\n")[0], "untrusted comment: minisign public key: 4930AEF72A5BF5D9");
+  assert.ok(!o.plugins.updater.dangerousInsecureTransportProtocol);
+  assert.equal(o.bundle.windows, undefined);
+});
+
+test("overlay: plain http only for 127.0.0.1 and only with --insecure", () => {
+  assert.throws(() => overlay({ updater: pub, endpoint: "http://127.0.0.1:8765/latest.json" }, {}), /not https/);
+  assert.throws(() => overlay({ updater: pub, endpoint: "http://example.com/latest.json", insecure: true }, {}), /only allows 127\.0\.0\.1/);
+  const o = overlay({ updater: pub, endpoint: "http://127.0.0.1:8765/latest.json", insecure: true }, {});
+  assert.equal(o.plugins.updater.dangerousInsecureTransportProtocol, true);
+});
+
+test("overlay: --release refuses every test option and a missing key", () => {
+  for (const extra of [{ insecure: true }, { version: "1.0.1" }, { signCommand: "x %1" }])
+    assert.throws(() => overlay({ release: true, updater: pub, ...extra }, {}), /test-only/);
+  assert.throws(() => overlay({ release: true }, {}), /needs --updater/);
+  assert.throws(() => overlay({ release: true, updater: "nope/updater.pub" }, {}), /set-updater-key\.sh/);
+  assert.throws(() => overlay({ release: true, updater: pub, endpoint: "https://example.com/latest.json" }, {}), /release builds use/);
+  assert.deepEqual(overlay({ release: true, updater: pub }, {}).plugins.updater.endpoints, [ENDPOINT]);
+});
+
+test("overlay: Windows signing stays off unless WINDOWS_SIGNING is exactly true", () => {
+  assert.equal(overlay({ updater: pub }, { WINDOWS_SIGNING: "false" }).bundle.windows, undefined);
+  assert.equal(overlay({ updater: pub }, {}).bundle.windows, undefined);
+  assert.throws(() => overlay({ updater: pub }, { WINDOWS_SIGNING: "yes" }), /must be true or false/);
+  assert.throws(() => overlay({ updater: pub }, { WINDOWS_SIGNING: "true", AZURE_SIGNING_ENDPOINT: "https://weu.codesigning.azure.net" }), /AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE not set/);
+  const env = { WINDOWS_SIGNING: "true", AZURE_SIGNING_ENDPOINT: "https://weu.codesigning.azure.net", AZURE_SIGNING_ACCOUNT: "acct", AZURE_SIGNING_PROFILE: "prof" };
+  const { cmd, args } = overlay({ release: true, updater: pub }, env).bundle.windows.signCommand;
+  assert.equal(cmd, "trusted-signing-cli");
+  assert.deepEqual(args, ["-e", env.AZURE_SIGNING_ENDPOINT, "-a", "acct", "-c", "prof", "-d", "EasyLauncher", "%1"]);
+  assert.throws(() => overlay({ updater: pub, signCommand: "stub %1" }, env), /both set/);
+});
+
+test("overlay: a sign command needs %1; the CLI parser rejects unknown options", () => {
+  assert.throws(() => overlay({ signCommand: "stub-sign" }, {}), /needs %1/);
+  assert.deepEqual(overlay({ signCommand: "node stub.mjs %1" }, {}).bundle.windows.signCommand, { cmd: "node", args: ["stub.mjs", "%1"] });
+  assert.throws(() => parse(["--bogus"]), /unknown option/);
+  assert.throws(() => parse(["--updater"]), /needs a value/);
+});
+
+// ---- verify-minisign ----
+
+test("verify-minisign: a Tauri signature verifies; tampering and another key fail", () => {
+  const data = readFileSync(fx("payload.bin"));
+  const sig = readFileSync(fx("payload.bin.sig"), "utf8");
+  const key = readFileSync(pub, "utf8");
+  verifyData(data, sig, key);
+  assert.throws(() => verifyData(Buffer.concat([data, Buffer.from("x")]), sig, key), /does not match the file/);
+  assert.throws(() => verifyData(data, sig, readFileSync(fx("other.key.pub"), "utf8")), /different key/);
+  // A changed trusted comment breaks the global signature.
+  const lines = Buffer.from(sig, "base64").toString().split("\n");
+  lines[2] = lines[2].replace("file:", "file:evil-");
+  assert.throws(() => verifyData(data, Buffer.from(lines.join("\n")).toString("base64"), key), /trusted comment/);
+  assert.throws(() => verifyData(data, "bm90IGEgc2ln", key), /not a minisign/);
+});
+
+// ---- latest-json ----
+
+function artifacts({ mac = 1, win = 1, sig = true } = {}) {
+  const dir = tmp();
+  const put = (rel) => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    copyFileSync(fx("payload.bin"), join(dir, rel));
+    if (sig) copyFileSync(fx("payload.bin.sig"), join(dir, `${rel}.sig`));
+  };
+  for (let i = 0; i < mac; i++) put(`EasyLauncher-macos-latest/bundle/macos/EasyLauncher${i || ""}.app.tar.gz`);
+  for (let i = 0; i < win; i++) put(`EasyLauncher-windows-latest/bundle/nsis/EasyLauncher_1.0.0_x64${i ? i : ""}-setup.exe`);
+  return dir;
+}
+
+test("latest-json: three platforms, versioned names, signatures from the .sig files", () => {
+  const out = join(tmp(), "release");
+  const m = build({ version: "1.0.0", artifacts: artifacts(), out, baseUrl: "https://github.com/S4kr0s/EasyLauncher/releases/download/v1.0.0/", notes: "Notes", date: "2026-11-29T00:00:00Z" });
+  assert.deepEqual(Object.keys(m.platforms).sort(), ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]);
+  assert.equal(m.platforms["darwin-aarch64"].url, "https://github.com/S4kr0s/EasyLauncher/releases/download/v1.0.0/EasyLauncher_1.0.0_universal.app.tar.gz");
+  assert.equal(m.platforms["windows-x86_64"].url, "https://github.com/S4kr0s/EasyLauncher/releases/download/v1.0.0/EasyLauncher_1.0.0_x64-setup.exe");
+  assert.equal(m.platforms["darwin-x86_64"].signature, readFileSync(fx("payload.bin.sig"), "utf8").trim());
+  assert.equal(m.notes, "Notes");
+  assert.equal(m.version, "1.0.0");
+  for (const f of ["latest.json", "EasyLauncher_1.0.0_universal.app.tar.gz.sig", "EasyLauncher_1.0.0_x64-setup.exe"]) assert.ok(existsSync(join(out, f)), f);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, "latest.json"), "utf8")), m);
+});
+
+test("latest-json: missing, doubled or unsigned artifacts fail", () => {
+  const args = (dir) => ({ version: "1.0.0", artifacts: dir, out: join(tmp(), "r"), baseUrl: "https://x/" });
+  assert.throws(() => build(args(artifacts({ win: 0 }))), /windows: expected one updater artifact, found 0/);
+  assert.throws(() => build(args(artifacts({ mac: 2 }))), /mac: expected one updater artifact, found 2/);
+  assert.throws(() => build(args(artifacts({ sig: false }))), /has no \.sig/);
+  assert.throws(() => build({ ...args(artifacts()), version: "latest" }), /bad --version/);
+  assert.throws(() => build({ ...args(artifacts()), baseUrl: "" }), /--base-url/);
+});
