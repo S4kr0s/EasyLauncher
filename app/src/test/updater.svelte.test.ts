@@ -113,6 +113,20 @@ describe("Updater", () => {
     expect(u.state.kind).toBe("restarting");
   });
 
+  it("a failed restart frees the app and offers to restart again", async () => {
+    const update = fakeUpdate();
+    const d = deps({ check: vi.fn(async () => update), relaunch: vi.fn(async () => Promise.reject(new Error("restart unavailable"))) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state).toEqual({ kind: "installed", version: "1.0.1" });
+    expect(d.end).toHaveBeenCalledOnce();
+    (d.relaunch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+    await u.restart("1.0.1");
+    expect(d.relaunch).toHaveBeenCalledTimes(2);
+    expect(u.state.kind).toBe("restarting");
+  });
+
   it("ignores a second check while one runs", async () => {
     let resolve!: (v: null) => void;
     const d = deps({ check: vi.fn(() => new Promise<null>((r) => (resolve = r))) });

@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Updater end-to-end on macOS: installs a 1.0.0 build (made with the cargo
+# Updater end-to-end on macOS: installs a old build (made with the cargo
 # feature updater-e2e and the endpoint http://127.0.0.1:8765/latest.json) into a
-# folder with spaces and non-ASCII characters, serves a signed 1.0.1 and checks
+# folder with spaces and non-ASCII characters, serves a signed newer version and checks
 # that the app replaces itself. Then the same with a signature for other bytes,
 # which must be refused.
 #
-#   scripts/e2e/updater-mac.sh <old .app> <dir with the 1.0.0 .app.tar.gz(.sig)> <dir with the 1.0.1 .app.tar.gz(.sig)> <work dir>
+#   scripts/e2e/updater-mac.sh <old .app> <dir with the $OLD_VERSION .app.tar.gz(.sig)> <dir with the $NEW_VERSION .app.tar.gz(.sig)> <work dir>
 set -euo pipefail
 old_app=$1 old_dir=$2 new_dir=$3 work=$4
 here=$(cd "$(dirname "$0")/../.." && pwd)
+# The old build is the workspace version, the new one the next patch (as build.yml makes them).
+OLD_VERSION=${OLD_VERSION:-$(node -p "require('$here/app/package.json').version")}
+NEW_VERSION=${NEW_VERSION:-$(node -p "const v='$OLD_VERSION'.split('.'); v[2] = +v[2] + 1; v.join('.')")}
 apps="$work/Ez Läuncher ü"
 app="$apps/EasyLauncher.app"
 site="$work/site"
@@ -32,19 +35,19 @@ run_app() {
   echo "--- e2e log"; cat "$log"
 }
 
-fresh_old() { rm -rf "$app"; cp -R "$old_app" "$app"; [ "$(version)" = 1.0.0 ]; }
+fresh_old() { rm -rf "$app"; cp -R "$old_app" "$app"; [ "$(version)" = $OLD_VERSION ]; }
 
-# 1. A signed 1.0.1 installs.
+# 1. A signed $NEW_VERSION installs.
 fresh_old
-node "$here/scripts/latest-json.mjs" --version 1.0.1 --artifacts "$new_dir" --out "$site" --base-url http://127.0.0.1:8765 --platforms mac
+node "$here/scripts/latest-json.mjs" --version $NEW_VERSION --artifacts "$new_dir" --out "$site" --base-url http://127.0.0.1:8765 --platforms mac
 run_app
-grep -qx "running 1.0.0" "$log"
-grep -qx "installed 1.0.1" "$log"
-[ "$(version)" = 1.0.1 ] || { echo "app is still $(version)" >&2; exit 1; }
+grep -qx "running $OLD_VERSION" "$log"
+grep -qx "installed $NEW_VERSION" "$log"
+[ "$(version)" = $NEW_VERSION ] || { echo "app is still $(version)" >&2; exit 1; }
 codesign --verify --deep --strict "$app" 2>/dev/null || echo "note: app is not code-signed (expected without Apple secrets)"
-echo "ok: 1.0.0 updated itself to 1.0.1 in '$apps'"
+echo "ok: $OLD_VERSION updated itself to $NEW_VERSION in '$apps'"
 
-# 2. A valid signature over other bytes (the 1.0.0 bundle's) is refused.
+# 2. A valid signature over other bytes (the $OLD_VERSION bundle's) is refused.
 fresh_old
 python3 - "$site/latest.json" "$old_dir/EasyLauncher.app.tar.gz.sig" <<'PY'
 import json, sys
@@ -56,5 +59,5 @@ PY
 run_app
 grep -q "^error " "$log"
 ! grep -q "^installed" "$log"
-[ "$(version)" = 1.0.0 ] || { echo "tampered update was installed" >&2; exit 1; }
-echo "ok: a wrong signature was refused and 1.0.0 stayed"
+[ "$(version)" = $OLD_VERSION ] || { echo "tampered update was installed" >&2; exit 1; }
+echo "ok: a wrong signature was refused and $OLD_VERSION stayed"

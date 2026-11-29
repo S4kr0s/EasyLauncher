@@ -35,7 +35,9 @@ export type UpdaterState =
   | { kind: "downloading"; version: string; notes: string; done: number; total: number | null }
   | { kind: "installing"; version: string }
   | { kind: "restarting"; version: string }
-  | { kind: "error"; message: string; retry: "check" | "install" };
+  | { kind: "error"; message: string; retry: "check" | "install" }
+  /** Installed, but the automatic restart failed: the new version starts on the next launch. */
+  | { kind: "installed"; version: string };
 
 export class Updater {
   state = $state<UpdaterState>({ kind: "idle" });
@@ -56,7 +58,7 @@ export class Updater {
   /** `quiet` is the start-up check: failures (offline) leave no error behind. */
   async check(quiet = false) {
     if (!this.#deps.available) return;
-    if (["checking", "downloading", "installing", "restarting"].includes(this.state.kind)) return;
+    if (["checking", "downloading", "installing", "restarting", "installed"].includes(this.state.kind)) return;
     this.state = { kind: "checking" };
     try {
       const u = await this.#deps.check();
@@ -92,8 +94,18 @@ export class Updater {
       this.state = { kind: "error", message: message(String(e)), retry: "install" };
       return;
     }
-    this.state = { kind: "restarting", version: u.version };
-    await this.#deps.relaunch();
+    await this.restart(u.version);
+  }
+
+  /** Relaunches into the installed version; if that fails, says so and frees the app again. */
+  async restart(version: string) {
+    this.state = { kind: "restarting", version };
+    try {
+      await this.#deps.relaunch();
+    } catch {
+      await this.#deps.end().catch(() => {});
+      this.state = { kind: "installed", version };
+    }
   }
 
   retry() {

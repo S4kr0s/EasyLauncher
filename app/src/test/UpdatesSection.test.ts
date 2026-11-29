@@ -86,6 +86,19 @@ describe("Settings › Updates", () => {
     expect(screen.getByText("EasyLauncher 1.0.0 is the latest version.")).toBeTruthy();
   });
 
+  it("a failed restart says the update is installed and offers a restart", async () => {
+    const d = deps({ check: vi.fn(async () => fakeUpdate()), relaunch: vi.fn(async () => Promise.reject(new Error("no"))) });
+    const u = new Updater(d);
+    render(UpdatesSection, { updater: u });
+    await u.check();
+    await u.install();
+    await tick();
+    expect(screen.getByText("Version 1.0.1 is installed. Quit and reopen EasyLauncher to use it.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+    expect(d.relaunch).toHaveBeenCalledTimes(2);
+  });
+
   it("German", async () => {
     setLocale("de-DE");
     render(UpdatesSection, { updater: new Updater(deps()) });

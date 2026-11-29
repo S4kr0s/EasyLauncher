@@ -162,7 +162,7 @@ jobs:
           name: release-preview
           path: release/latest.json
 
-  # 1.0.0 → 1.0.1 through the real updater, served from 127.0.0.1 (scripts/e2e).
+  # The workspace version → the next patch through the real updater, served from 127.0.0.1 (scripts/e2e).
   # Windows reports its result without blocking: its merge gate is the signed
   # build above; a real Windows update is checked by hand after the release.
   updater-e2e:
@@ -190,14 +190,17 @@ jobs:
           tauri-args: --bundles ${{ matrix.bundles }}
           features: updater-e2e
           overlay-args: --updater ${{ runner.temp }}/e2e.key.pub --endpoint http://127.0.0.1:8765/latest.json --insecure
-      - name: Keep 1.0.0
+      - name: Keep the old build
         shell: bash
         run: mkdir -p "$RUNNER_TEMP/old" && cp -R target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/old/"
-      - name: Build 1.0.1
+      - name: Build the next patch version
         shell: bash
         working-directory: app
         run: |
-          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure --version 1.0.1 --out "$RUNNER_TEMP/new.json"
+          old=$(node -p "require('./package.json').version")
+          new=$(node -p "const v='$old'.split('.'); v[2] = +v[2] + 1; v.join('.')")
+          echo "OLD_VERSION=$old" >> "$GITHUB_ENV"; echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
+          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure --version "$new" --out "$RUNNER_TEMP/new.json"
           npx tauri build --bundles ${{ matrix.bundles }} --features updater-e2e --config "$RUNNER_TEMP/new.json"
           mkdir -p "$RUNNER_TEMP/new" && cp -R ../target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/new/"
       - name: Update end to end (macOS)
