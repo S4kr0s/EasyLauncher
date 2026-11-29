@@ -2,7 +2,7 @@
 
 Pull requests and `main` build unsigned installers. Their updater is signed with a
 throwaway key made inside the job, so CI can test the whole update path without
-any secret. Only a `v*` tag builds a release, and only those jobs can read the
+any secret, and they ask a feed that never answers, so they are never offered real releases. Only a `v*` tag builds a release, and only those jobs can read the
 secrets below: they live in the protected GitHub environment `release`, which
 only `v*` tags may use. `scripts/check-workflows.mjs` fails CI if any other job
 reads a secret or uses that environment.
@@ -32,6 +32,9 @@ and install an update only if it is signed with the key whose public half was bu
   copies can never be updated again; players would have to download the next version by hand.
 - Never replace `updater.pub` once a release shipped with it. The script refuses to.
 - Without `updater.pub` a tag build stops with "run scripts/set-updater-key.sh".
+- The updater requires the signed version (`requireSignedVersion`): each signature names the
+  version it was built for, and an update whose `latest.json` announces another version is
+  refused. A tampered feed cannot pair a new version number with an older signed release.
 
 Builds made without the updater overlay (`npx tauri dev`, a plain `npx tauri build`) have
 no updater: Settings says "Updates are not available in this build" and nothing is fetched.

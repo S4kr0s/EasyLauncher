@@ -1,7 +1,7 @@
 name: build
 
 # Pull requests and main build unsigned installers whose updater uses a throwaway
-# key made in the job. Only v* tags reach the `release` environment, which holds
+# key made in the job and a feed that never answers. Only v* tags reach the `release` environment, which holds
 # the signing secrets (scripts/setup-release-env.sh); scripts/check-workflows.mjs
 # fails the build when any other job reads a secret.
 
@@ -79,7 +79,8 @@ jobs:
           tauri-args: ${{ matrix.args }}
           rust-targets: ${{ matrix.targets }}
           # "$RUNNER_TEMP" expands at run time, quoted: the inlined runner.temp expression loses the Windows backslashes.
-          overlay-args: --updater "$RUNNER_TEMP/ci.key.pub" ${{ env.SIGN_ARGS }}
+          # NO_FEED: these artifacts trust a throwaway key, so they must never be offered real releases.
+          overlay-args: --updater "$RUNNER_TEMP/ci.key.pub" --endpoint https://127.0.0.1:9/latest.json ${{ env.SIGN_ARGS }}
         env:
           # Repository variable, once the Microsoft app is approved.
           EASYLAUNCHER_MS_CLIENT_ID: ${{ vars.EASYLAUNCHER_MS_CLIENT_ID }}
@@ -119,7 +120,7 @@ jobs:
         shell: bash
         working-directory: app
         run: |
-          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/ci.key.pub" --sign-command "node $(cygpath -m "$PWD/..")/scripts/test/stub-sign.mjs --fail %1" --out "$RUNNER_TEMP/fail.json"
+          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/ci.key.pub" --endpoint https://127.0.0.1:9/latest.json --sign-command "node $(cygpath -m "$PWD/..")/scripts/test/stub-sign.mjs --fail %1" --out "$RUNNER_TEMP/fail.json"
           if npx tauri build --bundles nsis --config "$RUNNER_TEMP/fail.json" > "$RUNNER_TEMP/fail.log" 2>&1; then
             echo "tauri build succeeded although signing failed" >&2; exit 1
           fi

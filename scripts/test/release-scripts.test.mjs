@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check } from "../check-version.mjs";
-import { overlay, parse, ENDPOINT } from "../tauri-overlay.mjs";
+import { overlay, parse, ENDPOINT, NO_FEED } from "../tauri-overlay.mjs";
 import { build } from "../latest-json.mjs";
 import { verifyData } from "../verify-minisign.mjs";
 
@@ -65,14 +65,23 @@ test("overlay: no options gives a build without an updater", () => {
   assert.deepEqual(overlay({}, {}), {});
 });
 
-test("overlay: --updater configures the plugin, artifacts and the GitHub endpoint", () => {
-  const o = overlay({ updater: pub }, {});
+test("overlay: --updater configures the plugin, artifacts, the endpoint and the signed version", () => {
+  const o = overlay({ updater: pub, endpoint: NO_FEED }, {});
   assert.equal(o.bundle.createUpdaterArtifacts, true);
-  assert.deepEqual(o.plugins.updater.endpoints, [ENDPOINT]);
+  assert.deepEqual(o.plugins.updater.endpoints, [NO_FEED]);
+  assert.equal(o.plugins.updater.requireSignedVersion, true);
   assert.equal(o.plugins.updater.windows.installMode, "passive");
   assert.equal(Buffer.from(o.plugins.updater.pubkey, "base64").toString().split("\n")[0], "untrusted comment: minisign public key: 4930AEF72A5BF5D9");
   assert.ok(!o.plugins.updater.dangerousInsecureTransportProtocol);
   assert.equal(o.bundle.windows, undefined);
+});
+
+test("overlay: only --release builds use the GitHub feed; others must name an endpoint", () => {
+  assert.throws(() => overlay({ updater: pub }, {}), /needs --endpoint outside --release/);
+  assert.deepEqual(overlay({ updater: pub, endpoint: ENDPOINT }, {}).plugins.updater.endpoints, [ENDPOINT]);
+  const r = overlay({ release: true, updater: pub }, {});
+  assert.deepEqual(r.plugins.updater.endpoints, [ENDPOINT]);
+  assert.equal(r.plugins.updater.requireSignedVersion, true);
 });
 
 test("overlay: plain http only for 127.0.0.1 and only with --insecure", () => {
@@ -92,15 +101,15 @@ test("overlay: --release refuses every test option and a missing key", () => {
 });
 
 test("overlay: Windows signing stays off unless WINDOWS_SIGNING is exactly true", () => {
-  assert.equal(overlay({ updater: pub }, { WINDOWS_SIGNING: "false" }).bundle.windows, undefined);
-  assert.equal(overlay({ updater: pub }, {}).bundle.windows, undefined);
-  assert.throws(() => overlay({ updater: pub }, { WINDOWS_SIGNING: "yes" }), /must be true or false/);
-  assert.throws(() => overlay({ updater: pub }, { WINDOWS_SIGNING: "true", AZURE_SIGNING_ENDPOINT: "https://weu.codesigning.azure.net" }), /AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE not set/);
+  assert.equal(overlay({ updater: pub, endpoint: NO_FEED }, { WINDOWS_SIGNING: "false" }).bundle.windows, undefined);
+  assert.equal(overlay({ updater: pub, endpoint: NO_FEED }, {}).bundle.windows, undefined);
+  assert.throws(() => overlay({ updater: pub, endpoint: NO_FEED }, { WINDOWS_SIGNING: "yes" }), /must be true or false/);
+  assert.throws(() => overlay({ updater: pub, endpoint: NO_FEED }, { WINDOWS_SIGNING: "true", AZURE_SIGNING_ENDPOINT: "https://weu.codesigning.azure.net" }), /AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE not set/);
   const env = { WINDOWS_SIGNING: "true", AZURE_SIGNING_ENDPOINT: "https://weu.codesigning.azure.net", AZURE_SIGNING_ACCOUNT: "acct", AZURE_SIGNING_PROFILE: "prof" };
   const { cmd, args } = overlay({ release: true, updater: pub }, env).bundle.windows.signCommand;
   assert.equal(cmd, "trusted-signing-cli");
   assert.deepEqual(args, ["-e", env.AZURE_SIGNING_ENDPOINT, "-a", "acct", "-c", "prof", "-d", "EasyLauncher", "%1"]);
-  assert.throws(() => overlay({ updater: pub, signCommand: "stub %1" }, env), /both set/);
+  assert.throws(() => overlay({ updater: pub, endpoint: NO_FEED, signCommand: "stub %1" }, env), /both set/);
 });
 
 test("overlay: a sign command needs %1; the CLI parser rejects unknown options", () => {

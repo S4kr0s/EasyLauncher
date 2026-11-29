@@ -49,6 +49,12 @@ for _ in $(seq 1 150); do
 done
 [[ "$(version)" == $NEW_VERSION* ]] || { echo "still $(version) after 300 s" >&2; exit 1; }
 echo "ok: $OLD_VERSION updated to $NEW_VERSION in '$dir_win'"
+# The installed app starts as $NEW_VERSION and finds nothing newer.
+sleep 5
+run_app
+grep -q "^running $NEW_VERSION" "$log"
+grep -q "^no update" "$log"
+echo "ok: the updated app starts as $NEW_VERSION"
 
 # 2. A valid signature over other bytes (the $OLD_VERSION setup's) is refused.
 install_old

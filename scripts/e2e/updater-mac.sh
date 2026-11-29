@@ -46,6 +46,11 @@ grep -qx "installed $NEW_VERSION" "$log"
 [ "$(version)" = $NEW_VERSION ] || { echo "app is still $(version)" >&2; exit 1; }
 codesign --verify --deep --strict "$app" 2>/dev/null || echo "note: app is not code-signed (expected without Apple secrets)"
 echo "ok: $OLD_VERSION updated itself to $NEW_VERSION in '$apps'"
+# The installed app starts as $NEW_VERSION and finds nothing newer.
+run_app
+grep -qx "running $NEW_VERSION" "$log"
+grep -qx "no update" "$log"
+echo "ok: the updated app starts as $NEW_VERSION"
 
 # 2. A valid signature over other bytes (the $OLD_VERSION bundle's) is refused.
 fresh_old
@@ -61,3 +66,16 @@ grep -q "^error " "$log"
 ! grep -q "^installed" "$log"
 [ "$(version)" = $OLD_VERSION ] || { echo "tampered update was installed" >&2; exit 1; }
 echo "ok: a wrong signature was refused and $OLD_VERSION stayed"
+
+# 3. A feed announcing another version than the signature names is refused (requireSignedVersion).
+fresh_old
+node "$here/scripts/latest-json.mjs" --version $NEW_VERSION --artifacts "$new_dir" --out "$site" --base-url http://127.0.0.1:8765 --platforms mac
+python3 - "$site/latest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1])); m["version"] = "99.0.0"; json.dump(m, open(sys.argv[1], "w"))
+PY
+run_app
+grep -q "^error " "$log"
+! grep -q "^installed" "$log"
+[ "$(version)" = $OLD_VERSION ] || { echo "an update with a mismatched version was installed" >&2; exit 1; }
+echo "ok: a version the signature does not name was refused"

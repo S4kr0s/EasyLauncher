@@ -4,7 +4,8 @@
 // never contact the update server; only builds made with --updater do.
 //
 //   --updater <pubkey file>   enable the updater with this public key and write updater artifacts
-//   --endpoint <url>          latest.json location (default: the GitHub release)
+//   --endpoint <url>          latest.json location; required unless --release (which uses the GitHub
+//                             release), so test builds signed with a throwaway key never see real releases
 //   --insecure                allow an http:// endpoint (127.0.0.1 only; end-to-end test)
 //   --version <x.y.z>         override the app version (end-to-end test)
 //   --sign-command <cmd>      Windows signCommand (test stub); %1 is the file
@@ -17,6 +18,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const ENDPOINT = "https://github.com/S4kr0s/EasyLauncher/releases/latest/download/latest.json";
+/** For builds that must not be offered anything: nothing listens there, and the start-up check fails quietly. */
+export const NO_FEED = "https://127.0.0.1:9/latest.json";
 
 /** Tauri wants the minisign public key file base64-encoded; accept either form. */
 export function pubkey(text) {
@@ -36,6 +39,7 @@ export function overlay(opts, env = process.env) {
   }
   if (opts.updater) {
     if (!existsSync(opts.updater)) throw new Error(`${opts.updater} is missing: run scripts/set-updater-key.sh and commit the public key`);
+    if (!release && !opts.endpoint) throw new Error(`--updater needs --endpoint outside --release (${NO_FEED} for none); only release builds use the GitHub feed`);
     const endpoint = opts.endpoint ?? ENDPOINT;
     const url = new URL(endpoint);
     if (url.protocol !== "https:") {
@@ -48,6 +52,9 @@ export function overlay(opts, env = process.env) {
         pubkey: pubkey(readFileSync(opts.updater, "utf8")),
         endpoints: [endpoint],
         windows: { installMode: "passive" },
+        // The signature's trusted comment must name the version latest.json announces, so a
+        // tampered feed cannot pair a new version number with an older signed release.
+        requireSignedVersion: true,
         ...(opts.insecure ? { dangerousInsecureTransportProtocol: true } : {}),
       },
     };
