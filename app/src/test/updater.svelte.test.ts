@@ -1,0 +1,111 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { deps, fakeUpdate } from "./fakes";
+import { Updater, type DownloadEvent } from "../lib/updater.svelte";
+import { setLocale } from "../lib/i18n";
+
+beforeEach(() => setLocale("en-US"));
+
+describe("Updater", () => {
+  it("without updater config never checks", async () => {
+    const d = deps({ available: false });
+    const u = new Updater(d);
+    await u.check();
+    await u.check(true);
+    expect(u.state.kind).toBe("unavailable");
+    expect(d.check).not.toHaveBeenCalled();
+  });
+
+  it("reports no update", async () => {
+    const u = new Updater(deps());
+    await u.check();
+    expect(u.state).toEqual({ kind: "none" });
+    expect(u.banner).toBe(false);
+  });
+
+  it("a failed start-up check stays quiet, a manual one shows the error", async () => {
+    const d = deps({ check: vi.fn(async () => Promise.reject(new Error("offline"))) });
+    const u = new Updater(d);
+    await u.check(true);
+    expect(u.state.kind).toBe("idle");
+    await u.check();
+    expect(u.state).toMatchObject({ kind: "error", retry: "check", message: "Error: offline" });
+  });
+
+  it("finds, downloads with progress, installs and restarts", async () => {
+    const update = fakeUpdate("1.0.1", [
+      { event: "Started", data: { contentLength: 1000 } },
+      { event: "Progress", data: { chunkLength: 400 } },
+      { event: "Progress", data: { chunkLength: 600 } },
+    ]);
+    const seen: unknown[] = [];
+    const d = deps({ check: vi.fn(async () => update) });
+    const u = new Updater(d);
+    await u.check(true);
+    expect(u.state).toEqual({ kind: "available", version: "1.0.1", notes: "Faster installs." });
+    expect(u.banner).toBe(true);
+    u.dismissed = true;
+    expect(u.banner).toBe(false);
+
+    (update.downloadAndInstall as ReturnType<typeof vi.fn>).mockImplementationOnce(async (cb: (e: DownloadEvent) => void) => {
+      cb({ event: "Started", data: { contentLength: 1000 } });
+      seen.push(structuredClone($state.snapshot(u.state)));
+      cb({ event: "Progress", data: { chunkLength: 400 } });
+      seen.push(structuredClone($state.snapshot(u.state)));
+      cb({ event: "Finished" });
+      seen.push(structuredClone($state.snapshot(u.state)));
+    });
+    await u.install();
+    expect(d.begin).toHaveBeenCalledOnce();
+    expect(seen).toEqual([
+      { kind: "downloading", version: "1.0.1", notes: "Faster installs.", done: 0, total: 1000 },
+      { kind: "downloading", version: "1.0.1", notes: "Faster installs.", done: 400, total: 1000 },
+      { kind: "installing", version: "1.0.1" },
+    ]);
+    expect(u.state).toEqual({ kind: "restarting", version: "1.0.1" });
+    expect(d.relaunch).toHaveBeenCalledOnce();
+    expect(d.end).not.toHaveBeenCalled();
+  });
+
+  it("refuses while a game runs, in the user's language", async () => {
+    setLocale("de-DE");
+    const update = fakeUpdate();
+    const d = deps({
+      check: vi.fn(async () => update),
+      begin: vi.fn(async () => Promise.reject("Close the game and wait for installs to finish, then update.")),
+    });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state).toMatchObject({ kind: "error", retry: "install" });
+    expect((u.state as { message: string }).message).toMatch(/^Schließ das Spiel/);
+    expect(update.downloadAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("a failed download releases the guard and can be retried", async () => {
+    const update = fakeUpdate("1.0.1", [], "signature mismatch");
+    const d = deps({ check: vi.fn(async () => update) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state).toMatchObject({ kind: "error", retry: "install", message: "Error: signature mismatch" });
+    expect(d.end).toHaveBeenCalledOnce();
+    expect(d.relaunch).not.toHaveBeenCalled();
+
+    (update.downloadAndInstall as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+    await u.retry();
+    expect(u.state.kind).toBe("restarting");
+    expect(d.begin).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a second check while one runs", async () => {
+    let resolve!: (v: null) => void;
+    const d = deps({ check: vi.fn(() => new Promise<null>((r) => (resolve = r))) });
+    const u = new Updater(d);
+    const first = u.check();
+    await u.check();
+    expect(d.check).toHaveBeenCalledOnce();
+    resolve(null);
+    await first;
+    expect(u.state.kind).toBe("none");
+  });
+});

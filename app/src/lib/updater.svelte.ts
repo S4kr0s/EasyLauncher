@@ -1,0 +1,112 @@
+// The app updater as a small state machine. The plugin calls are injected so
+// tests can drive every state without a Tauri shell.
+
+import { message } from "./i18n";
+
+export type DownloadEvent =
+  | { event: "Started"; data: { contentLength?: number } }
+  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Finished" };
+
+export type FoundUpdate = {
+  version: string;
+  body?: string;
+  downloadAndInstall: (onEvent: (e: DownloadEvent) => void) => Promise<void>;
+};
+
+export type UpdaterDeps = {
+  /** False when this build has no updater config; nothing is ever requested then. */
+  available: boolean;
+  /** Windows: the installer closes the app itself. */
+  closesApp: boolean;
+  check: () => Promise<FoundUpdate | null>;
+  /** Reserves the app (fails while a game or install runs). */
+  begin: () => Promise<void>;
+  end: () => Promise<void>;
+  relaunch: () => Promise<void>;
+};
+
+export type UpdaterState =
+  | { kind: "unavailable" }
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "none" }
+  | { kind: "available"; version: string; notes: string }
+  | { kind: "downloading"; version: string; notes: string; done: number; total: number | null }
+  | { kind: "installing"; version: string }
+  | { kind: "restarting"; version: string }
+  | { kind: "error"; message: string; retry: "check" | "install" };
+
+export class Updater {
+  state = $state<UpdaterState>({ kind: "idle" });
+  /** The banner stays hidden after "Later" until the next start. */
+  dismissed = $state(false);
+  #found: FoundUpdate | null = null;
+  #deps: UpdaterDeps;
+
+  constructor(deps: UpdaterDeps) {
+    this.#deps = deps;
+    if (!deps.available) this.state = { kind: "unavailable" };
+  }
+
+  get closesApp() {
+    return this.#deps.closesApp;
+  }
+
+  /** `quiet` is the start-up check: failures (offline) leave no error behind. */
+  async check(quiet = false) {
+    if (!this.#deps.available) return;
+    if (["checking", "downloading", "installing", "restarting"].includes(this.state.kind)) return;
+    this.state = { kind: "checking" };
+    try {
+      const u = await this.#deps.check();
+      this.#found = u;
+      this.state = u ? { kind: "available", version: u.version, notes: u.body?.trim() ?? "" } : { kind: "none" };
+    } catch (e) {
+      this.state = quiet ? { kind: "idle" } : { kind: "error", message: message(String(e)), retry: "check" };
+    }
+  }
+
+  async install() {
+    const u = this.#found;
+    if (!u || (this.state.kind !== "available" && !(this.state.kind === "error" && this.state.retry === "install"))) return;
+    try {
+      await this.#deps.begin();
+    } catch (e) {
+      this.state = { kind: "error", message: message(String(e)), retry: "install" };
+      return;
+    }
+    const notes = u.body?.trim() ?? "";
+    this.state = { kind: "downloading", version: u.version, notes, done: 0, total: null };
+    try {
+      await u.downloadAndInstall((e) => {
+        const s = this.state;
+        if (s.kind !== "downloading") return;
+        if (e.event === "Started") this.state = { ...s, total: e.data.contentLength ?? null };
+        else if (e.event === "Progress") this.state = { ...s, done: s.done + e.data.chunkLength };
+        else this.state = { kind: "installing", version: u.version };
+      });
+    } catch (e) {
+      await this.#deps.end().catch(() => {});
+      this.state = { kind: "error", message: message(String(e)), retry: "install" };
+      return;
+    }
+    this.state = { kind: "restarting", version: u.version };
+    await this.#deps.relaunch();
+  }
+
+  retry() {
+    if (this.state.kind !== "error") return;
+    if (this.state.retry === "install" && this.#found) {
+      const u = this.#found;
+      this.state = { kind: "available", version: u.version, notes: u.body?.trim() ?? "" };
+      return this.install();
+    }
+    return this.check();
+  }
+
+  /** Whether the start-up banner shows. */
+  get banner() {
+    return this.state.kind === "available" && !this.dismissed;
+  }
+}

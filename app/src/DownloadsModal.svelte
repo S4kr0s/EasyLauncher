@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api, mb, type Missing } from "./lib/api";
+  import { api, type Missing } from "./lib/api";
+  import { t, size } from "./lib/i18n";
   import Icon from "./Icon.svelte";
 
   let { items, onDone, onCancel }: { items: Missing[]; onDone: () => void; onCancel: () => void } = $props();
@@ -43,14 +44,14 @@
   }
 
   async function choose() {
-    const picked = await open({ multiple: true, directory: false, title: "Choose the downloaded files" });
+    const picked = await open({ multiple: true, directory: false, title: t("downloads.chooseTitle") });
     const files = Array.isArray(picked) ? picked : picked ? [picked] : [];
     const got: string[] = [];
     for (const f of files) {
       const sha = await api.importDownload(f, left);
       if (sha) got.push(sha);
     }
-    note = files.length && !got.length ? "Those aren't the files this pack needs." : null;
+    note = files.length && !got.length ? t("downloads.wrongFiles") : null;
     check(got);
   }
 
@@ -62,17 +63,13 @@
 </script>
 
 <div class="scrim" role="presentation">
-  <div class="modal wide" role="dialog" aria-label="Downloads needed">
-    <h2>{items.length === 1 ? "One file" : `${items.length} files`} to download</h2>
-    <p class="lead">
-      The makers of these only allow downloads from their own website. Press <b>Open</b>: your browser downloads the file
-      by itself after a few seconds. You can close each tab once its download is done. EasyLauncher finds the files in your
-      Downloads folder on its own.
-    </p>
+  <div class="modal wide" role="dialog" aria-label={t("downloads.label")}>
+    <h2>{t("downloads.title", { n: items.length })}</h2>
+    <p class="lead">{t("downloads.lead")}</p>
 
     <div class="progress">
       <div class="bar"><div class="fill" style:width={`${(found.length / items.length) * 100}%`}></div></div>
-      <span class="hint">{found.length} of {items.length} found</span>
+      <span class="hint">{t("downloads.found", { found: found.length, total: items.length })}</span>
     </div>
 
     <div class="list">
@@ -81,12 +78,12 @@
         <div class="item">
           <div class="who">
             <b>{i.name}</b>
-            <span class="hint">{i.filename ?? i.path.split("/").pop()} · {mb(i.size)}</span>
+            <span class="hint">{i.filename ?? i.path.split("/").pop()} · {size(i.size)}</span>
           </div>
           {#if ok}
-            <span class="found"><Icon name="check" size={14} /> Found</span>
+            <span class="found"><Icon name="check" size={14} /> {t("downloads.foundOne")}</span>
           {:else}
-            <button onclick={() => openOne(i)}>{opened.includes(i.sha1) ? "Open again" : "Open"}</button>
+            <button onclick={() => openOne(i)}>{opened.includes(i.sha1) ? t("downloads.openAgain") : t("downloads.open")}</button>
           {/if}
         </div>
       {/each}
@@ -94,14 +91,14 @@
 
     {#if note}<p class="error">{note}</p>{/if}
     <div class="row end">
-      <button class="ghost" onclick={onCancel}>Cancel</button>
-      <button onclick={choose}>Choose files…</button>
+      <button class="ghost" onclick={onCancel}>{t("downloads.cancel")}</button>
+      <button onclick={choose}>{t("downloads.choose")}</button>
       {#if toOpen.length}
         <button class="primary" onclick={openBatch}>
-          Open {Math.min(BATCH, toOpen.length)}{toOpen.length > BATCH ? ` of ${toOpen.length}` : ""} in browser
+          {toOpen.length > BATCH ? t("downloads.openBatchOf", { count: BATCH, total: toOpen.length }) : t("downloads.openBatch", { count: toOpen.length })}
         </button>
       {:else if left.length}
-        <span class="hint">Waiting for downloads…</span>
+        <span class="hint">{t("downloads.waiting")}</span>
       {/if}
     </div>
   </div>

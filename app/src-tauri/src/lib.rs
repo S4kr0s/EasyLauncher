@@ -304,6 +304,19 @@ fn updater_info(s: State<'_, App>) -> UpdaterInfo {
     UpdaterInfo { available: s.updater, closes_app: cfg!(windows) }
 }
 
+#[derive(Serialize)]
+struct AppInfo {
+    version: &'static str,
+    /// BCP 47 tag of the system's first preferred language, e.g. "de-DE".
+    locale: String,
+}
+
+/// The version comes from the Cargo workspace, the one place it is set.
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo { version: env!("CARGO_PKG_VERSION"), locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()) }
+}
+
 /// Reserves the app for installing an update; fails while a game or install runs.
 #[tauri::command]
 fn begin_app_update(s: State<'_, App>) -> Res<()> {
@@ -362,6 +375,7 @@ pub fn run() {
             remove_account,
             ms_login_start,
             ms_login_poll,
+            app_info,
             updater_info,
             begin_app_update,
             end_app_update

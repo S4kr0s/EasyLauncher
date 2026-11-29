@@ -1,0 +1,27 @@
+// Every host the app itself talks to. README's privacy section lists the same
+// hosts; contacts.test.ts checks both against the source.
+
+export type Contact = { host: string; why: { en: string; de: string } };
+
+export const CONTACTS: Contact[] = [
+  { host: "s4kr0s.github.io", why: { en: "the default hub", de: "der Standard-Hub" } },
+  { host: "piston-meta.mojang.com", why: { en: "Minecraft versions", de: "Minecraft-Versionen" } },
+  { host: "launchermeta.mojang.com", why: { en: "Minecraft versions", de: "Minecraft-Versionen" } },
+  { host: "piston-data.mojang.com", why: { en: "Minecraft and Java files", de: "Minecraft- und Java-Dateien" } },
+  { host: "libraries.minecraft.net", why: { en: "Minecraft libraries", de: "Minecraft-Bibliotheken" } },
+  { host: "resources.download.minecraft.net", why: { en: "Minecraft assets", de: "Minecraft-Spieldaten" } },
+  { host: "meta.fabricmc.net", why: { en: "Fabric loader", de: "Fabric-Loader" } },
+  { host: "meta.quiltmc.org", why: { en: "Quilt loader", de: "Quilt-Loader" } },
+  { host: "maven.minecraftforge.net", why: { en: "Forge loader", de: "Forge-Loader" } },
+  { host: "files.minecraftforge.net", why: { en: "Forge versions", de: "Forge-Versionen" } },
+  { host: "maven.neoforged.net", why: { en: "NeoForge loader", de: "NeoForge-Loader" } },
+  { host: "api.modrinth.com", why: { en: "mod files from Modrinth", de: "Mod-Dateien von Modrinth" } },
+  { host: "www.curseforge.com", why: { en: "download pages, opened in your browser", de: "Download-Seiten, im Browser geöffnet" } },
+  { host: "login.microsoftonline.com", why: { en: "Microsoft sign-in", de: "Microsoft-Anmeldung" } },
+  { host: "www.microsoft.com", why: { en: "the sign-in code page, opened in your browser", de: "die Seite für den Anmeldecode, im Browser geöffnet" } },
+  { host: "user.auth.xboxlive.com", why: { en: "Xbox sign-in for Minecraft", de: "Xbox-Anmeldung für Minecraft" } },
+  { host: "xsts.auth.xboxlive.com", why: { en: "Xbox sign-in for Minecraft", de: "Xbox-Anmeldung für Minecraft" } },
+  { host: "api.minecraftservices.com", why: { en: "your Minecraft profile", de: "dein Minecraft-Profil" } },
+  { host: "github.com", why: { en: "update checks", de: "Update-Prüfung" } },
+  { host: "release-assets.githubusercontent.com", why: { en: "update downloads", de: "Update-Downloads" } },
+];

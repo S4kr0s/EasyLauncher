@@ -1,4 +1,5 @@
 import type { CoreEvent, Missing } from "./api";
+import { t as t_ } from "./i18n";
 
 export class Task {
   running = $state(false);
@@ -41,7 +42,7 @@ class Tasks {
     t.error = null;
     t.exitCode = null;
     t.needs = null;
-    t.stage = "Starting…";
+    t.stage = t_("task.starting");
     t.done = t.total = 0;
   }
 
@@ -72,14 +73,14 @@ class Tasks {
     const t = this.get(id);
     t.needs = needs?.length ? needs : null;
     if (kind) t.resume = kind;
-    if (t.needs) t.push(`== ${t.needs.length} file(s) need a browser download`);
+    if (t.needs) t.push(`== ${t_("task.needsDownloads", { n: t.needs.length })}`);
     t.running = false;
     t.playing = false;
     t.stage = "";
     t.error = error ?? null;
     t.exitCode = exitCode ?? null;
     if (error) t.push(`!! ${error}`);
-    if (exitCode != null) t.push(`== Game closed (exit code ${exitCode})`);
+    if (exitCode != null) t.push(`== ${t_("task.gameClosed", { code: String(exitCode) })}`);
   }
 }
 

@@ -33,7 +33,9 @@ export type Details = {
   installedVersion?: string;
   disabledOptional: string[];
 };
-export type Settings = { hubs: string[]; defaultMemoryMb: number; msClientId?: string | null; jvmArgs: string[] };
+export type Settings = { hubs: string[]; defaultMemoryMb: number; msClientId?: string | null; jvmArgs: string[]; autoUpdate: boolean };
+export type AppInfo = { version: string; locale: string };
+export type UpdaterInfo = { available: boolean; closesApp: boolean };
 export type InstanceSettings = {
   memoryMb?: number | null;
   javaPath?: string | null;
@@ -78,6 +80,10 @@ export const api = {
   scanDownloads: (items: Missing[]) => invoke<string[]>("scan_downloads", { items }),
   importDownload: (path: string, items: Missing[]) => invoke<string | null>("import_download", { path, items }),
   msLoginPoll: (deviceCode: string) => invoke<boolean>("ms_login_poll", { deviceCode }),
+  appInfo: () => invoke<AppInfo>("app_info"),
+  updaterInfo: () => invoke<UpdaterInfo>("updater_info"),
+  beginAppUpdate: () => invoke<void>("begin_app_update"),
+  endAppUpdate: () => invoke<void>("end_app_update"),
 };
 
 export function onTask(cb: (project: string, e: CoreEvent) => void) {
@@ -85,8 +91,4 @@ export function onTask(cb: (project: string, e: CoreEvent) => void) {
 }
 export function onTaskDone(cb: (d: TaskDone) => void) {
   return listen<TaskDone>("task-done", (m) => cb(m.payload));
-}
-
-export function mb(bytes: number) {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }

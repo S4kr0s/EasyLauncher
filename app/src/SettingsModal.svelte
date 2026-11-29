@@ -2,8 +2,11 @@
   import { onMount } from "svelte";
   import { api, type HubStatus, type Settings } from "./lib/api";
   import Icon from "./Icon.svelte";
+  import UpdatesSection from "./UpdatesSection.svelte";
+  import { t, gb } from "./lib/i18n";
+  import type { Updater } from "./lib/updater.svelte";
 
-  let { hubs, onClose }: { hubs: HubStatus[]; onClose: () => void } = $props();
+  let { hubs, updater, onClose }: { hubs: HubStatus[]; updater: Updater | null; onClose: () => void } = $props();
   let settings = $state<Settings | null>(null);
   let hubInput = $state("");
   let error = $state<string | null>(null);
@@ -39,46 +42,51 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal" role="dialog" aria-label="Settings">
-    <h2>Settings</h2>
+  <div class="modal" role="dialog" aria-label={t("settings.title")}>
+    <h2>{t("settings.title")}</h2>
     {#if settings}
-      <h3>Hubs</h3>
-      <p class="hint">A hub is a link to a list of projects, usually from a friend.</p>
+      <h3>{t("settings.hubs")}</h3>
+      <p class="hint">{t("settings.hubsHint")}</p>
       {#each settings.hubs as h}
         <div class="hub">
           <div class="who"><b>{name(h)}</b><span class="hint url">{h}</span></div>
-          <button class="ghost" aria-label="Remove hub" onclick={() => removeHub(h)}><Icon name="x" size={14} /></button>
+          <button class="ghost" aria-label={t("settings.removeHub")} onclick={() => removeHub(h)}><Icon name="x" size={14} /></button>
         </div>
       {/each}
       <form class="row" onsubmit={(e) => { e.preventDefault(); addHub(); }}>
         <input placeholder="https://…/hub.json" bind:value={hubInput} style="flex: 1" />
-        <button disabled={!hubInput || busy}>Add hub</button>
+        <button disabled={!hubInput || busy}>{t("settings.addHub")}</button>
       </form>
       {#if error}<p class="error">{error}</p>{/if}
 
-      <h3>Defaults</h3>
+      <h3>{t("settings.defaults")}</h3>
       <label class="field">
-        <span>Memory for new projects: {(settings.defaultMemoryMb / 1024).toFixed(1)} GB</span>
+        <span>{t("settings.memory", { gb: gb(settings.defaultMemoryMb) })}</span>
         <input type="range" min="1024" max="32768" step="512" bind:value={settings.defaultMemoryMb} onchange={save} />
       </label>
 
-      <button class="ghost link" onclick={() => (showAdvanced = !showAdvanced)}>{showAdvanced ? "Hide" : "Show"} advanced</button>
+      {#if updater}
+        <h3>{t("updates.title")}</h3>
+        <UpdatesSection {updater} bind:auto={settings.autoUpdate} onAutoChange={save} />
+      {/if}
+
+      <button class="ghost link" onclick={() => (showAdvanced = !showAdvanced)}>{showAdvanced ? t("settings.hideAdvanced") : t("settings.showAdvanced")}</button>
       {#if showAdvanced}
         <div class="adv">
           <label class="field">
-            <span>Java arguments for every project</span>
+            <span>{t("settings.jvmArgs")}</span>
             <textarea rows="2" value={settings.jvmArgs.join(" ")}
               onchange={(e) => { settings!.jvmArgs = (e.target as HTMLTextAreaElement).value.split(/\s+/).filter(Boolean); save(); }}></textarea>
           </label>
           <label class="field">
-            <span>Microsoft app client id</span>
-            <input value={settings.msClientId ?? ""} placeholder="Built-in" onchange={(e) => { settings!.msClientId = (e.target as HTMLInputElement).value.trim() || null; save(); }} />
-            <span class="hint">Only needed if this build has no Microsoft sign-in.</span>
+            <span>{t("settings.msClient")}</span>
+            <input value={settings.msClientId ?? ""} placeholder={t("settings.builtIn")} onchange={(e) => { settings!.msClientId = (e.target as HTMLInputElement).value.trim() || null; save(); }} />
+            <span class="hint">{t("settings.msClientHint")}</span>
           </label>
         </div>
       {/if}
     {/if}
-    <div class="row end"><button onclick={onClose}>Done</button></div>
+    <div class="row end"><button onclick={onClose}>{t("settings.done")}</button></div>
   </div>
 </div>
 
