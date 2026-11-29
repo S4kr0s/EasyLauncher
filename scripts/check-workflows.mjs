@@ -48,8 +48,9 @@ export function allows(cond, ref) {
 }
 
 function usesSecrets(job) {
+  // JSON text: whitespace inside an expression shows up as spaces or as \t \n \r escapes.
   const text = JSON.stringify(job);
-  return /secrets\.(?!GITHUB_TOKEN\b)\w+|secrets\[|\bsecrets: *inherit|"secrets":"inherit"/.test(text) || /toJSON\(secrets\)/.test(text);
+  return /secrets\.(?!GITHUB_TOKEN\b)\w+|secrets\[|\bsecrets: *inherit|"secrets":"inherit"/.test(text) || /toJSON\((?:\s|\\[tnr])*secrets(?:\s|\\[tnr])*\)/.test(text);
 }
 
 const envName = (job) => (typeof job.environment === "string" ? job.environment : job.environment?.name);

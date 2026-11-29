@@ -34,12 +34,17 @@ probe=$(mktemp -d); trap 'rm -rf "$probe"' EXIT
 echo probe > "$probe/f"
 (cd app && npx tauri signer sign -f "$key" -p "$pw" "$probe/f" > /dev/null 2>&1) || { echo "That password does not open $key." >&2; exit 1; }
 
+# The public key must belong to that private key: verify the probe's signature with it.
+base64 --decode < "$key.pub" > "$probe/updater.pub"
+node scripts/verify-minisign.mjs --pubkey "$probe/updater.pub" "$probe/f" > /dev/null \
+  || { echo "$key.pub does not belong to $key." >&2; exit 1; }
+
 # Upload first: updater.pub blocks a rerun, so it is written only once both secrets are set.
 gh secret set TAURI_SIGNING_PRIVATE_KEY --env release < "$key"
 printf '%s' "$pw" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
 
 # Tauri's .pub file is base64 of the minisign public key; updater.pub keeps the plain minisign text.
-base64 --decode < "$key.pub" > "$pub.tmp" && mv "$pub.tmp" "$pub"
+cp "$probe/updater.pub" "$pub.tmp" && mv "$pub.tmp" "$pub"
 head -2 "$pub"
 echo
 echo "Done. Now: back up $key and its password, then commit $pub."

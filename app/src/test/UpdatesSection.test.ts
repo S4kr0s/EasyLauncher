@@ -24,6 +24,20 @@ describe("Settings › Updates", () => {
     expect(d.check).not.toHaveBeenCalled();
   });
 
+  it("while a version is offered, Check for updates finds a newer one", async () => {
+    const d = deps({ check: vi.fn(async () => fakeUpdate("1.0.1")) });
+    const u = new Updater(d);
+    await u.check();
+    render(UpdatesSection, { updater: u });
+    expect(screen.getByText(/1\.0\.1/)).toBeTruthy();
+    (d.check as ReturnType<typeof vi.fn>).mockResolvedValueOnce(fakeUpdate("1.0.2"));
+    await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    await tick();
+    expect(d.check).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/1\.0\.2/)).toBeTruthy();
+    expect(screen.queryByText(/1\.0\.1/)).toBeNull();
+  });
+
   it("manual check with no update", async () => {
     const d = deps();
     render(UpdatesSection, { updater: new Updater(d) });

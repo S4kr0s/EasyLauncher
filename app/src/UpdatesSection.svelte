@@ -22,6 +22,7 @@
       {#if s.notes}<pre class="notes">{s.notes}</pre>{/if}
       <div class="row">
         <button class="primary" onclick={() => updater.install()}>{updater.closesApp ? t("updates.installQuits") : t("updates.install")}</button>
+        <button onclick={() => updater.check()}>{t("updates.check")}</button>
       </div>
     {:else if s.kind === "downloading"}
       <p>{pct === null ? t("updates.downloadingNoSize") : t("updates.downloading", { pct: `${num(Math.round(pct))} %` })}</p>

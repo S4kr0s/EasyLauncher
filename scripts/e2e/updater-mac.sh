@@ -84,3 +84,13 @@ grep -q "^error " "$log"
 ! grep -q "^installed" "$log"
 [ "$(version)" = $OLD_VERSION ] || { echo "an update with a mismatched version was installed" >&2; exit 1; }
 echo "ok: a version the signature does not name was refused"
+
+# 4. Changed bytes under a signature that names the announced version: only the byte check can refuse it.
+fresh_old
+node "$here/scripts/latest-json.mjs" --version $NEW_VERSION --artifacts "$new_dir" --out "$site" --base-url http://127.0.0.1:8765 --platforms mac
+for f in "$site"/*.app.tar.gz "$site"/*-setup.exe; do [ -f "$f" ] && printf x >> "$f"; done
+run_app
+grep -q "^error " "$log"
+! grep -q "^installed" "$log"
+[ "$(version)" = $OLD_VERSION ] || { echo "changed bytes were installed" >&2; exit 1; }
+echo "ok: changed bytes under a valid signature for $NEW_VERSION were refused"
