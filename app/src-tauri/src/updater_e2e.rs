@@ -18,7 +18,7 @@ fn log(line: &str) {
 pub fn run(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         log(&format!("running {}", app.package_info().version));
-        let outcome = async {
+        let outcome: Result<String, String> = async {
             let updater = app.updater().map_err(|e| format!("updater: {e}"))?;
             match updater.check().await.map_err(|e| format!("check: {e}"))? {
                 None => Ok("no update".to_string()),
