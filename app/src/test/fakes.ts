@@ -9,6 +9,7 @@ export function fakeUpdate(version = "1.0.1", events: DownloadEvent[] = [], fail
       for (const e of events) cb(e);
       if (fail) throw new Error(fail);
     }),
+    close: vi.fn(async () => {}),
   };
 }
 

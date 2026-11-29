@@ -67,7 +67,8 @@ for k in m["platforms"]: m["platforms"][k]["signature"] = sig
 json.dump(m, open(p, "w"))
 PY
 run_app
-grep -q "^error " "$log"
+# The refusal must come from verification, not from a feed that stopped answering.
+grep -Eq "^error .*(signature verification failed|signed for version)" "$log"
 ! grep -q "^installed" "$log"
 [ "$(version)" = $OLD_VERSION ] || { echo "tampered update was installed" >&2; exit 1; }
 echo "ok: a wrong signature was refused and $OLD_VERSION stayed"
@@ -80,7 +81,7 @@ import json, sys
 m = json.load(open(sys.argv[1])); m["version"] = "99.0.0"; json.dump(m, open(sys.argv[1], "w"))
 PY
 run_app
-grep -q "^error " "$log"
+grep -q "^error .*signed for version $NEW_VERSION but the update endpoint announced version 99.0.0" "$log"
 ! grep -q "^installed" "$log"
 [ "$(version)" = $OLD_VERSION ] || { echo "an update with a mismatched version was installed" >&2; exit 1; }
 echo "ok: a version the signature does not name was refused"
@@ -90,7 +91,7 @@ fresh_old
 node "$here/scripts/latest-json.mjs" --version $NEW_VERSION --artifacts "$new_dir" --out "$site" --base-url http://127.0.0.1:8765 --platforms mac
 for f in "$site"/*.app.tar.gz "$site"/*-setup.exe; do [ -f "$f" ] && printf x >> "$f"; done
 run_app
-grep -q "^error " "$log"
+grep -q "^error install: .*signature verification failed" "$log"
 ! grep -q "^installed" "$log"
 [ "$(version)" = $OLD_VERSION ] || { echo "changed bytes were installed" >&2; exit 1; }
 echo "ok: changed bytes under a valid signature for $NEW_VERSION were refused"

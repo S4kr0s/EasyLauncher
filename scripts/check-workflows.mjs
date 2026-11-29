@@ -49,8 +49,9 @@ export function allows(cond, ref) {
 
 function usesSecrets(job) {
   // JSON text: whitespace inside an expression shows up as spaces or as \t \n \r escapes.
+  // Expression function names are case-insensitive (toJSON, toJson, TOJSON).
   const text = JSON.stringify(job);
-  return /secrets\.(?!GITHUB_TOKEN\b)\w+|secrets\[|\bsecrets: *inherit|"secrets":"inherit"/.test(text) || /toJSON\((?:\s|\\[tnr])*secrets(?:\s|\\[tnr])*\)/.test(text);
+  return /secrets\.(?!GITHUB_TOKEN\b)\w+|secrets\[|\bsecrets: *inherit|"secrets":"inherit"/.test(text) || /tojson\((?:\s|\\[tnr])*secrets(?:\s|\\[tnr])*\)/i.test(text);
 }
 
 const envName = (job) => (typeof job.environment === "string" ? job.environment : job.environment?.name);

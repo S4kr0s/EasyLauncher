@@ -178,6 +178,22 @@ describe("Updater", () => {
     expect((u.state as { error?: string }).error).toBeTruthy();
   });
 
+  it("a new check frees the handle of the update it replaces", async () => {
+    const first = fakeUpdate("1.0.1");
+    const second = fakeUpdate("1.0.2");
+    const d = deps({ check: vi.fn(async () => first) });
+    const u = new Updater(d);
+    await u.check();
+    (d.check as ReturnType<typeof vi.fn>).mockResolvedValueOnce(second).mockResolvedValueOnce(null);
+    await u.check();
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(second.close).not.toHaveBeenCalled();
+    expect(u.state).toMatchObject({ kind: "available", version: "1.0.2" });
+    await u.check();
+    expect(second.close).toHaveBeenCalledOnce();
+    expect(u.state).toEqual({ kind: "none" });
+  });
+
   it("ignores a second check while one runs", async () => {
     let resolve!: (v: null) => void;
     const d = deps({ check: vi.fn(() => new Promise<null>((r) => (resolve = r))) });

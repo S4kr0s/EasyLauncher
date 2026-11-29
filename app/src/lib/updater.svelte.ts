@@ -12,6 +12,8 @@ export type FoundUpdate = {
   version: string;
   body?: string;
   downloadAndInstall: (onEvent: (e: DownloadEvent) => void, options?: { timeout?: number }) => Promise<void>;
+  /** Frees the plugin's native handle (the Tauri Update is a Resource). */
+  close?: () => Promise<void>;
 };
 
 /** Longest a download may take: a server that stalls mid-file must not hold the app reserved forever. */
@@ -73,7 +75,10 @@ export class Updater {
     this.state = { kind: "checking" };
     try {
       const u = await this.#deps.check();
+      // A newer answer replaces the handle from the last check; free that one.
+      const old = this.#found;
       this.#found = u;
+      if (old && old !== u) await old.close?.().catch(() => {});
       this.state = u ? { kind: "available", version: u.version, notes: u.body?.trim() ?? "" } : { kind: "none" };
     } catch (e) {
       this.state = quiet ? { kind: "idle" } : { kind: "error", message: message(String(e)), retry: "check" };
