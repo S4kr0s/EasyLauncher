@@ -132,14 +132,12 @@ export class Updater {
     }
   }
 
-  retry() {
+  /** "Try again": a failed install asks the feed again first, so a withdrawn or replaced release is not retried. */
+  async retry() {
     if (this.state.kind !== "error") return;
-    if (this.state.retry === "install" && this.#found) {
-      const u = this.#found;
-      this.state = { kind: "available", version: u.version, notes: u.body?.trim() ?? "" };
-      return this.install();
-    }
-    return this.check();
+    const install = this.state.retry === "install";
+    await this.check();
+    if (install && (this.state as UpdaterState).kind === "available") await this.install();
   }
 
   /** Whether the start-up banner shows. */

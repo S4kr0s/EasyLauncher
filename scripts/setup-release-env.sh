@@ -25,10 +25,14 @@ check() {
 }
 
 # Signing secrets belong only in the environment: repository-level ones reach every workflow on every branch.
-repo_secrets() { gh secret list --repo "$repo" --json name -q '.[].name' | grep -E '^(APPLE_|TAURI_SIGNING_|AZURE_)' || true; }
+# Fails (no output, exit 1) when GitHub cannot be asked, so a failed request never reads as "none left".
+repo_secrets() {
+  local all; all=$(gh secret list --repo "$repo" --json name -q '.[].name') || { echo "cannot list the repository's secrets" >&2; return 1; }
+  grep -E '^(APPLE_|TAURI_SIGNING_|AZURE_)' <<< "$all" || true
+}
 
 check_repo_secrets() {
-  local left; left=$(repo_secrets)
+  local left; left=$(repo_secrets) || return 1
   [ -z "$left" ] || { echo "repository-level signing secrets remain (run scripts/setup-release-env.sh --drop-repo-secrets):" $left >&2; return 1; }
   echo "ok: no signing secrets at repository level"
 }
@@ -37,7 +41,7 @@ if [ "${1:-}" = "--check" ]; then check && check_repo_secrets; exit; fi
 if [ "${1:-}" = "--check-env" ]; then check; exit; fi
 
 if [ "${1:-}" = "--drop-repo-secrets" ]; then
-  left=$(repo_secrets)
+  left=$(repo_secrets) || exit 1
   [ -n "$left" ] || { echo "no repository-level signing secrets"; exit 0; }
   echo "Repository-level secrets to delete from $repo:" $left
   read -r -p "Delete them? Set the environment's first (scripts/set-apple-secrets.sh). [y/N] " yes

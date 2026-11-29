@@ -109,6 +109,32 @@ describe("Updater", () => {
     expect(d.begin).toHaveBeenCalledTimes(2);
   });
 
+  it("Try again after a failed install asks the feed again and installs the replacement", async () => {
+    const withdrawn = fakeUpdate("1.0.1", [], "404 Not Found");
+    const replacement = fakeUpdate("1.0.2");
+    const d = deps({ check: vi.fn(async () => withdrawn) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state).toMatchObject({ kind: "error", retry: "install" });
+
+    (d.check as ReturnType<typeof vi.fn>).mockResolvedValueOnce(replacement);
+    await u.retry();
+    expect(d.check).toHaveBeenCalledTimes(2);
+    expect(withdrawn.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(replacement.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(u.state.kind).toBe("restarting");
+
+    // Withdrawn and nothing newer: Try again ends at "latest version", not another install.
+    const gone = deps({ check: vi.fn(async () => withdrawn) });
+    const v = new Updater(gone);
+    await v.check();
+    await v.install();
+    (gone.check as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    await v.retry();
+    expect(v.state).toEqual({ kind: "none" });
+  });
+
   it("a second Install click while the first is starting does nothing", async () => {
     let release!: () => void;
     const update = fakeUpdate();

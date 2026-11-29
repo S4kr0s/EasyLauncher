@@ -29,6 +29,11 @@ else
   read -rsp "Its password: " pw; echo
 fi
 
+# The password must open the key: a typo here would upload a password the tag build cannot use.
+probe=$(mktemp -d); trap 'rm -rf "$probe"' EXIT
+echo probe > "$probe/f"
+(cd app && npx tauri signer sign -f "$key" -p "$pw" "$probe/f" > /dev/null 2>&1) || { echo "That password does not open $key." >&2; exit 1; }
+
 # Upload first: updater.pub blocks a rerun, so it is written only once both secrets are set.
 gh secret set TAURI_SIGNING_PRIVATE_KEY --env release < "$key"
 printf '%s' "$pw" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release
