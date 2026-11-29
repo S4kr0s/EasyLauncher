@@ -2,6 +2,7 @@
 name = "easylauncher"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [lib]
 name = "easylauncher_app"
@@ -19,3 +20,11 @@ tokio.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
+[features]
+# Test-only: on start, install the update from the configured endpoint without
+# clicks, log the outcome and exit. CI uses it for the updater end-to-end test;
+# release builds refuse it (scripts/tauri-overlay.mjs).
+updater-e2e = []

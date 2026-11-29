@@ -2,6 +2,7 @@
 name = "ezl"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "EasyLauncher author tool: build packs and hubs, test-launch them"
 
 [dependencies]

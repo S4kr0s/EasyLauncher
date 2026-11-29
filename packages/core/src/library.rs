@@ -24,6 +24,10 @@ pub struct Settings {
     pub ms_client_id: Option<String>,
     #[serde(default)]
     pub jvm_args: Vec<String>,
+    /// Look for a new EasyLauncher version at start. Settings files written
+    /// before 1.0.0 have no such field and get `true`.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
 }
 
 fn default_memory() -> u32 {
@@ -32,7 +36,7 @@ fn default_memory() -> u32 {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { hubs: default_hubs(), default_memory_mb: default_memory(), ms_client_id: None, jvm_args: vec![] }
+        Self { hubs: default_hubs(), default_memory_mb: default_memory(), ms_client_id: None, jvm_args: vec![], auto_update: true }
     }
 }
 
@@ -341,5 +345,27 @@ impl Launcher {
             std::fs::remove_dir_all(dir)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::Settings;
+
+    #[test]
+    fn auto_update_defaults_on_for_old_files() {
+        let old = r#"{"hubs":[],"defaultMemoryMb":4096,"jvmArgs":[]}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert!(s.auto_update);
+        assert!(Settings::default().auto_update);
+    }
+
+    #[test]
+    fn auto_update_off_round_trips() {
+        let s = Settings { auto_update: false, ..Settings::default() };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"autoUpdate\":false"), "{json}");
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!back.auto_update);
     }
 }

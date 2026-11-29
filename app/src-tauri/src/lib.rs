@@ -9,14 +9,22 @@ use easylauncher_core::paths::Paths;
 use easylauncher_core::progress::{Event, Reporter};
 use easylauncher_core::sync::{self, Op};
 use serde::Serialize;
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+mod busy;
+#[cfg(feature = "updater-e2e")]
+mod updater_e2e;
+
+use busy::Busy;
 
 struct App {
     launcher: Launcher,
-    /// Project ids with a running task (install/update/game).
-    busy: Mutex<HashSet<String>>,
+    /// Project ids with a running task (install/update/game), and whether an
+    /// app update is being installed.
+    busy: Busy,
+    /// The build has an updater configuration (release builds do; dev and PR builds don't).
+    updater: bool,
 }
 
 type Res<T> = Result<T, String>;
@@ -70,7 +78,7 @@ struct Overview {
 #[tauri::command]
 async fn overview(s: State<'_, App>) -> Res<Overview> {
     let (projects, hubs) = s.launcher.projects().await.map_err(err)?;
-    let running = s.busy.lock().unwrap().iter().cloned().collect();
+    let running = s.busy.running();
     Ok(Overview { projects, hubs, running })
 }
 
@@ -111,11 +119,7 @@ async fn details(s: State<'_, App>, manifest_url: String) -> Res<Details> {
 }
 
 fn start(s: &State<'_, App>, id: &str) -> Res<()> {
-    let mut b = s.busy.lock().unwrap();
-    if !b.insert(id.to_string()) {
-        return Err("already running".into());
-    }
-    Ok(())
+    s.busy.start(id)
 }
 
 #[tauri::command]
@@ -124,7 +128,7 @@ async fn update(app: AppHandle, s: State<'_, App>, manifest_url: String, id: Str
     let launcher = s.launcher.clone();
     let r = reporter(&app, &id);
     let res = launcher.update(&manifest_url, &r).await;
-    s.busy.lock().unwrap().remove(&id);
+    s.busy.finish(&id);
     let (error, needs_downloads) = res.err().map(outcome).unwrap_or_default();
     let _ = app.emit("task-done", TaskDone { project: id, kind: "update".into(), error: error.clone(), exit_code: None, needs_downloads });
     error.map_or(Ok(()), Err)
@@ -141,7 +145,7 @@ async fn play(app: AppHandle, s: State<'_, App>, manifest_url: String, id: Strin
     tauri::async_runtime::spawn(async move {
         let res = launcher.play(&manifest_url, &id, &r).await;
         let state = app2.state::<App>();
-        state.busy.lock().unwrap().remove(&id);
+        state.busy.finish(&id);
         let (error, exit_code, needs_downloads) = match res {
             Ok(c) => (None, Some(c), None),
             Err(e) => {
@@ -223,7 +227,7 @@ fn open_url(url: String) -> Res<()> {
 
 #[tauri::command]
 fn uninstall(s: State<'_, App>, id: String) -> Res<()> {
-    if s.busy.lock().unwrap().contains(&id) {
+    if s.busy.contains(&id) {
         return Err("stop the game first".into());
     }
     s.launcher.uninstall(&id).map_err(err)
@@ -286,13 +290,55 @@ async fn ms_login_poll(s: State<'_, App>, device_code: String) -> Res<bool> {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdaterInfo {
+    available: bool,
+    /// On Windows the installer takes over and closes the app; on macOS the
+    /// app replaces itself and restarts.
+    closes_app: bool,
+}
+
+#[tauri::command]
+fn updater_info(s: State<'_, App>) -> UpdaterInfo {
+    UpdaterInfo { available: s.updater, closes_app: cfg!(windows) }
+}
+
+/// Reserves the app for installing an update; fails while a game or install runs.
+#[tauri::command]
+fn begin_app_update(s: State<'_, App>) -> Res<()> {
+    if !s.updater {
+        return Err("Updates are not available in this build.".into());
+    }
+    s.busy.begin_update()
+}
+
+#[tauri::command]
+fn end_app_update(s: State<'_, App>) {
+    s.busy.end_update();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let launcher = Launcher::new(Paths::new(Paths::default_root()));
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    // Release builds get `plugins.updater` (public key, endpoint) from the CI
+    // config overlay; builds without it have no updater at all.
+    let updater = context.config().plugins.0.contains_key("updater");
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(App { launcher, busy: Mutex::new(HashSet::new()) })
+        .plugin(tauri_plugin_process::init());
+    if updater {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
+        .manage(App { launcher, busy: Busy::default(), updater })
+        .setup(|_app| {
+            #[cfg(feature = "updater-e2e")]
+            updater_e2e::run(_app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             overview,
             add_hub,
@@ -315,8 +361,11 @@ pub fn run() {
             select_account,
             remove_account,
             ms_login_start,
-            ms_login_poll
+            ms_login_poll,
+            updater_info,
+            begin_app_update,
+            end_app_update
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running EasyLauncher");
 }
