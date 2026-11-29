@@ -70,14 +70,15 @@ export class Updater {
   async install() {
     const u = this.#found;
     if (!u || (this.state.kind !== "available" && !(this.state.kind === "error" && this.state.retry === "install"))) return;
+    // Leave the clickable state before the first await, so a second click is a no-op.
+    const notes = u.body?.trim() ?? "";
+    this.state = { kind: "downloading", version: u.version, notes, done: 0, total: null };
     try {
       await this.#deps.begin();
     } catch (e) {
       this.state = { kind: "error", message: message(String(e)), retry: "install" };
       return;
     }
-    const notes = u.body?.trim() ?? "";
-    this.state = { kind: "downloading", version: u.version, notes, done: 0, total: null };
     try {
       await u.downloadAndInstall((e) => {
         const s = this.state;

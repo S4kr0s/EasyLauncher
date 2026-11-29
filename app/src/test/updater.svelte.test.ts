@@ -97,6 +97,22 @@ describe("Updater", () => {
     expect(d.begin).toHaveBeenCalledTimes(2);
   });
 
+  it("a second Install click while the first is starting does nothing", async () => {
+    let release!: () => void;
+    const update = fakeUpdate();
+    const d = deps({ check: vi.fn(async () => update), begin: vi.fn(() => new Promise<void>((r) => (release = r))) });
+    const u = new Updater(d);
+    await u.check();
+    const first = u.install();
+    expect(u.state.kind).toBe("downloading");
+    await u.install();
+    release();
+    await first;
+    expect(d.begin).toHaveBeenCalledOnce();
+    expect(update.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(u.state.kind).toBe("restarting");
+  });
+
   it("ignores a second check while one runs", async () => {
     let resolve!: (v: null) => void;
     const d = deps({ check: vi.fn(() => new Promise<null>((r) => (resolve = r))) });

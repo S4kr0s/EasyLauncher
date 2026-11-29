@@ -48,6 +48,9 @@ impl Busy {
         if !b.projects.is_empty() {
             return Err(IN_USE.into());
         }
+        if b.updating {
+            return Err(UPDATING.into());
+        }
         b.updating = true;
         Ok(())
     }
@@ -80,6 +83,15 @@ mod tests {
         b.end_update();
         b.start("pack").unwrap();
         assert!(b.contains("pack"));
+    }
+
+    #[test]
+    fn second_update_is_refused() {
+        let b = Busy::default();
+        assert_eq!(b.begin_update(), Ok(()));
+        assert_eq!(b.begin_update(), Err(UPDATING.into()));
+        b.end_update();
+        assert_eq!(b.begin_update(), Ok(()));
     }
 
     #[test]
