@@ -32,7 +32,8 @@
       <p>{t("updates.restarting")}</p>
     {:else if s.kind === "installed"}
       <p>{t("updates.installed", { version: s.version })}</p>
-      <div class="row"><button onclick={() => updater.restart(s.version)}>{t("updates.restart")}</button></div>
+      {#if s.error}<p class="error">{s.error}</p>{/if}
+      <div class="row"><button onclick={() => updater.restart()}>{t("updates.restart")}</button></div>
     {:else if s.kind === "error"}
       <p class="error">{t("updates.failed", { error: s.message })}</p>
       <div class="row"><button onclick={() => updater.retry()}>{t("updates.retry")}</button></div>

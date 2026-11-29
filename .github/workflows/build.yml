@@ -78,7 +78,8 @@ jobs:
         with:
           tauri-args: ${{ matrix.args }}
           rust-targets: ${{ matrix.targets }}
-          overlay-args: --updater ${{ runner.temp }}/ci.key.pub ${{ env.SIGN_ARGS }}
+          # "$RUNNER_TEMP" expands at run time, quoted: the inlined runner.temp expression loses the Windows backslashes.
+          overlay-args: --updater "$RUNNER_TEMP/ci.key.pub" ${{ env.SIGN_ARGS }}
         env:
           # Repository variable, once the Microsoft app is approved.
           EASYLAUNCHER_MS_CLIENT_ID: ${{ vars.EASYLAUNCHER_MS_CLIENT_ID }}
@@ -189,7 +190,7 @@ jobs:
         with:
           tauri-args: --bundles ${{ matrix.bundles }}
           features: updater-e2e
-          overlay-args: --updater ${{ runner.temp }}/e2e.key.pub --endpoint http://127.0.0.1:8765/latest.json --insecure
+          overlay-args: --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure
       - name: Keep the old build
         shell: bash
         run: mkdir -p "$RUNNER_TEMP/old" && cp -R target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/old/"

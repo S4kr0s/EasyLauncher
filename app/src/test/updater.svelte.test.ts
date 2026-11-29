@@ -122,9 +122,22 @@ describe("Updater", () => {
     expect(u.state).toEqual({ kind: "installed", version: "1.0.1" });
     expect(d.end).toHaveBeenCalledOnce();
     (d.relaunch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
-    await u.restart("1.0.1");
+    await u.restart();
+    expect(d.begin).toHaveBeenCalledTimes(2);
     expect(d.relaunch).toHaveBeenCalledTimes(2);
     expect(u.state.kind).toBe("restarting");
+  });
+
+  it("Restart now waits while a game or install runs", async () => {
+    const d = deps({ check: vi.fn(async () => fakeUpdate()), relaunch: vi.fn(async () => Promise.reject(new Error("no"))) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    (d.begin as ReturnType<typeof vi.fn>).mockRejectedValueOnce("Close the game and wait for installs to finish, then update.");
+    await u.restart();
+    expect(d.relaunch).toHaveBeenCalledOnce();
+    expect(u.state).toMatchObject({ kind: "installed", version: "1.0.1" });
+    expect((u.state as { error?: string }).error).toBeTruthy();
   });
 
   it("ignores a second check while one runs", async () => {

@@ -37,7 +37,7 @@ export type UpdaterState =
   | { kind: "restarting"; version: string }
   | { kind: "error"; message: string; retry: "check" | "install" }
   /** Installed, but the automatic restart failed: the new version starts on the next launch. */
-  | { kind: "installed"; version: string };
+  | { kind: "installed"; version: string; error?: string };
 
 export class Updater {
   state = $state<UpdaterState>({ kind: "idle" });
@@ -94,11 +94,24 @@ export class Updater {
       this.state = { kind: "error", message: message(String(e)), retry: "install" };
       return;
     }
-    await this.restart(u.version);
+    await this.#relaunch(u.version);
   }
 
-  /** Relaunches into the installed version; if that fails, says so and frees the app again. */
-  async restart(version: string) {
+  /** "Restart now" after a failed automatic restart: reserves the app again first, so no game or install is cut off. */
+  async restart() {
+    if (this.state.kind !== "installed") return;
+    const { version } = this.state;
+    try {
+      await this.#deps.begin();
+    } catch (e) {
+      this.state = { kind: "installed", version, error: message(String(e)) };
+      return;
+    }
+    await this.#relaunch(version);
+  }
+
+  /** Relaunches into the installed version (the guard is held); if that fails, says so and frees the app again. */
+  async #relaunch(version: string) {
     this.state = { kind: "restarting", version };
     try {
       await this.#deps.relaunch();
