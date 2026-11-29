@@ -24,6 +24,37 @@ describe("Settings › Updates", () => {
     expect(d.check).not.toHaveBeenCalled();
   });
 
+  it("unchecking automatic checks saves it; the next launch skips the check, a manual one still works", async () => {
+    const saved = { autoUpdate: true };
+    // Like SettingsModal: the change handler saves what the checkbox now says.
+    const onAutoChange = vi.fn(() => (saved.autoUpdate = (screen.getByRole("checkbox") as HTMLInputElement).checked));
+    render(UpdatesSection, { updater: new Updater(deps()), auto: true, onAutoChange });
+    const box = screen.getByRole("checkbox") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    await fireEvent.click(box);
+    expect(onAutoChange).toHaveBeenCalledOnce();
+    expect(saved.autoUpdate).toBe(false);
+
+    // Next launch with the saved settings.
+    cleanup();
+    const d = deps();
+    const next = new Updater(d);
+    await next.startup(async () => saved);
+    expect(d.check).not.toHaveBeenCalled();
+    render(UpdatesSection, { updater: next, auto: saved.autoUpdate });
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(d.check).toHaveBeenCalledOnce();
+
+    // With it on, the launch checks quietly; unreadable settings do not check.
+    const on = deps();
+    await new Updater(on).startup(async () => ({ autoUpdate: true }));
+    expect(on.check).toHaveBeenCalledOnce();
+    const broken = deps();
+    await new Updater(broken).startup(async () => Promise.reject(new Error("no file")));
+    expect(broken.check).not.toHaveBeenCalled();
+  });
+
   it("manual check with no update", async () => {
     const d = deps();
     render(UpdatesSection, { updater: new Updater(d) });

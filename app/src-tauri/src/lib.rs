@@ -333,6 +333,8 @@ fn end_app_update(s: State<'_, App>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(feature = "updater-e2e")]
+    updater_e2e::env_from_args();
     let launcher = Launcher::new(Paths::new(Paths::default_root()));
     let context = tauri::generate_context!();
     // Release builds get `plugins.updater` (public key, endpoint) from the CI

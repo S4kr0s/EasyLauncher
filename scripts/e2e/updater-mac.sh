@@ -24,14 +24,20 @@ trap 'kill $server 2>/dev/null || true' EXIT
 
 version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"; }
 
+# The app takes its home and log as arguments: an update restarts it through LaunchServices,
+# which passes the arguments on but not the environment.
 run_app() {
   rm -f "$log"
-  EASYLAUNCHER_HOME="$work/home ä" EASYLAUNCHER_E2E_LOG="$log" "$app/Contents/MacOS/easylauncher" > "$work/app.log" 2>&1 &
+  "$app/Contents/MacOS/easylauncher" --e2e-env "EASYLAUNCHER_HOME=$work/home ä" --e2e-env "EASYLAUNCHER_E2E_LOG=$log" > "$work/app.log" 2>&1 &
   local pid=$! waited=0
-  while kill -0 $pid 2>/dev/null; do
+  # Done when the last process writes its outcome: "no update" or an error, or the restart's next run did.
+  until [ -f "$log" ] && { grep -q "^error " "$log" || grep -qx "no update" "$log"; }; do
     sleep 2; waited=$((waited + 2))
-    if [ $waited -ge 300 ]; then kill $pid; echo "app did not finish in 300 s" >&2; return 1; fi
+    if [ $waited -ge 300 ]; then echo "app did not finish in 300 s" >&2; cat "$log" 2>/dev/null; pkill -f "$app/Contents/MacOS/" || true; return 1; fi
   done
+  sleep 2
+  kill $pid 2>/dev/null || true
+  pkill -f "$app/Contents/MacOS/" || true
   echo "--- e2e log"; cat "$log"
 }
 
@@ -44,13 +50,12 @@ run_app
 grep -qx "running $OLD_VERSION" "$log"
 grep -qx "installed $NEW_VERSION" "$log"
 [ "$(version)" = $NEW_VERSION ] || { echo "app is still $(version)" >&2; exit 1; }
+# The restart (the same request_restart the Settings button's relaunch makes) started $NEW_VERSION.
+grep -qx "restarting" "$log"
+grep -qx "running $NEW_VERSION" "$log" || { echo "the app did not restart into $NEW_VERSION" >&2; exit 1; }
 codesign --verify --deep --strict "$app" 2>/dev/null || echo "note: app is not code-signed (expected without Apple secrets)"
 echo "ok: $OLD_VERSION updated itself to $NEW_VERSION in '$apps'"
-# The installed app starts as $NEW_VERSION and finds nothing newer.
-run_app
-grep -qx "running $NEW_VERSION" "$log"
-grep -qx "no update" "$log"
-echo "ok: the updated app starts as $NEW_VERSION"
+echo "ok: the app restarted itself as $NEW_VERSION and found nothing newer"
 
 # 2. A valid signature over other bytes (the $OLD_VERSION bundle's) is refused.
 fresh_old

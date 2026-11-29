@@ -34,7 +34,7 @@ install_old() {
 
 run_app() {
   rm -f "$log"
-  EASYLAUNCHER_HOME="$work/home ä" EASYLAUNCHER_E2E_LOG="$(cygpath -w "$log")" "$(exe)" > "$work/app.log" 2>&1 || true
+  "$(exe)" --e2e-env "EASYLAUNCHER_HOME=$work/home ä" --e2e-env "EASYLAUNCHER_E2E_LOG=$(cygpath -w "$log")" > "$work/app.log" 2>&1 || true
   echo "--- e2e log"; cat "$log" || true
 }
 

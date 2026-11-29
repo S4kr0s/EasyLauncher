@@ -13,8 +13,9 @@ print nothing secret):
 1. `scripts/setup-release-env.sh`: creates the `release` environment and allows only the tag pattern `v*`.
    `scripts/setup-release-env.sh --check` reads it back.
 2. `scripts/set-apple-secrets.sh`: Developer ID certificate and notarization login (see macOS below).
-   Afterwards delete any old repository-level `APPLE_*` secrets (Settings → Secrets and variables → Actions):
-   the release jobs read only the environment's.
+   Then `scripts/setup-release-env.sh --drop-repo-secrets` deletes the old repository-level `APPLE_*`
+   secrets: any workflow on any branch could read those, the release jobs read only the environment's.
+   `--check` fails while any repository-level signing secret is left, and `set-updater-key.sh` needs it to pass.
 3. `scripts/set-updater-key.sh`: EasyLauncher's own updater key (see below). Commit `app/src-tauri/updater.pub`.
 4. Release: update `CHANGELOG.md`, then push a tag `vX.Y.Z` matching `workspace.package.version`.
    CI checks the tag, signs, notarizes, verifies, and publishes the installers plus `latest.json`.

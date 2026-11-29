@@ -11,8 +11,11 @@ export type DownloadEvent =
 export type FoundUpdate = {
   version: string;
   body?: string;
-  downloadAndInstall: (onEvent: (e: DownloadEvent) => void) => Promise<void>;
+  downloadAndInstall: (onEvent: (e: DownloadEvent) => void, options?: { timeout?: number }) => Promise<void>;
 };
+
+/** Longest a download may take: a server that stalls mid-file must not hold the app reserved forever. */
+export const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 
 export type UpdaterDeps = {
   /** False when this build has no updater config; nothing is ever requested then. */
@@ -55,6 +58,12 @@ export class Updater {
     return this.#deps.closesApp;
   }
 
+  /** At launch: checks quietly only when the saved settings allow it (Settings › Updates). */
+  async startup(load: () => Promise<{ autoUpdate: boolean } | null>) {
+    const s = await load().catch(() => null);
+    if (s?.autoUpdate) await this.check(true);
+  }
+
   /** `quiet` is the start-up check: failures (offline) leave no error behind. */
   async check(quiet = false) {
     if (!this.#deps.available) return;
@@ -88,7 +97,7 @@ export class Updater {
         if (e.event === "Started") this.state = { ...s, total: e.data.contentLength ?? null };
         else if (e.event === "Progress") this.state = { ...s, done: s.done + e.data.chunkLength };
         else this.state = { kind: "installing", version: u.version };
-      });
+      }, { timeout: DOWNLOAD_TIMEOUT_MS });
     } catch (e) {
       await this.#deps.end().catch(() => {});
       this.state = { kind: "error", message: message(String(e)), retry: "install" };

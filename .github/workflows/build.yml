@@ -65,7 +65,7 @@ jobs:
         run: |
           npx --yes @tauri-apps/cli@2 signer generate --ci -p "" -w "$RUNNER_TEMP/ci.key" -f > /dev/null
           {
-            echo "TAURI_SIGNING_PRIVATE_KEY_PATH=$RUNNER_TEMP/ci.key"
+            echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/ci.key")"
             echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD="
             echo "STUB_SIGN_LOG=$RUNNER_TEMP/stub-sign.log"
           } >> "$GITHUB_ENV"
@@ -185,7 +185,7 @@ jobs:
         shell: bash
         run: |
           npx --yes @tauri-apps/cli@2 signer generate --ci -p "" -w "$RUNNER_TEMP/e2e.key" -f > /dev/null
-          echo "TAURI_SIGNING_PRIVATE_KEY_PATH=$RUNNER_TEMP/e2e.key" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/e2e.key")" >> "$GITHUB_ENV"
           echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=" >> "$GITHUB_ENV"
       - uses: ./.github/actions/build-app
         with:

@@ -68,8 +68,7 @@
     refreshAccounts();
     createUpdater().then(async (u) => {
       updater = u;
-      const s = await api.getSettings().catch(() => null);
-      if (s?.autoUpdate) u.check(true);
+      await u.startup(api.getSettings);
     });
     const un1 = onTask((id, e) => tasks.handle(id, e));
     const un2 = onTaskDone((d) => {

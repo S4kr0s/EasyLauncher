@@ -3,6 +3,10 @@
 # and lets only v* tags deploy to it. Run once, by the repository owner.
 #   scripts/setup-release-env.sh           create or update it
 #   scripts/setup-release-env.sh --check   read it back; exits 1 unless only v* tags may use it
+#                                          and no signing secret is left at repository level
+#   scripts/setup-release-env.sh --drop-repo-secrets
+#                                          delete repository-level APPLE_*, TAURI_SIGNING_* and AZURE_*
+#                                          secrets (any workflow on any branch could read those); asks first
 set -euo pipefail
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 env=release
@@ -17,7 +21,26 @@ check() {
   echo "ok: only v* tags can use the '$env' environment of $repo"
 }
 
-if [ "${1:-}" = "--check" ]; then check; exit; fi
+# Signing secrets belong only in the environment: repository-level ones reach every workflow on every branch.
+repo_secrets() { gh secret list --repo "$repo" --json name -q '.[].name' | grep -E '^(APPLE_|TAURI_SIGNING_|AZURE_)' || true; }
+
+check_repo_secrets() {
+  local left; left=$(repo_secrets)
+  [ -z "$left" ] || { echo "repository-level signing secrets remain (run scripts/setup-release-env.sh --drop-repo-secrets):" $left >&2; return 1; }
+  echo "ok: no signing secrets at repository level"
+}
+
+if [ "${1:-}" = "--check" ]; then check && check_repo_secrets; exit; fi
+
+if [ "${1:-}" = "--drop-repo-secrets" ]; then
+  left=$(repo_secrets)
+  [ -n "$left" ] || { echo "no repository-level signing secrets"; exit 0; }
+  echo "Repository-level secrets to delete from $repo:" $left
+  read -r -p "Delete them? Set the environment's first (scripts/set-apple-secrets.sh). [y/N] " yes
+  [ "$yes" = y ] || exit 1
+  for n in $left; do gh secret delete "$n" --repo "$repo"; done
+  check_repo_secrets; exit
+fi
 
 echo "Repo: $repo"
 gh api -X PUT "repos/$repo/environments/$env" --input - > /dev/null <<'JSON'

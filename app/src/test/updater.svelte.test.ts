@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { deps, fakeUpdate } from "./fakes";
-import { Updater, type DownloadEvent } from "../lib/updater.svelte";
+import { Updater, DOWNLOAD_TIMEOUT_MS, type DownloadEvent } from "../lib/updater.svelte";
 import { setLocale } from "../lib/i18n";
 
 beforeEach(() => setLocale("en-US"));
@@ -29,6 +29,18 @@ describe("Updater", () => {
     expect(u.state.kind).toBe("idle");
     await u.check();
     expect(u.state).toMatchObject({ kind: "error", retry: "check", message: "Error: offline" });
+  });
+
+  it("a download that stalls times out, frees the app and offers a retry", async () => {
+    const update = fakeUpdate("1.0.1", [{ event: "Started", data: { contentLength: 1000 } }], "operation timed out");
+    const d = deps({ check: vi.fn(async () => update) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(update.downloadAndInstall).toHaveBeenCalledWith(expect.any(Function), { timeout: DOWNLOAD_TIMEOUT_MS });
+    expect(DOWNLOAD_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(d.end).toHaveBeenCalled();
+    expect(u.state).toMatchObject({ kind: "error", retry: "install" });
   });
 
   it("finds, downloads with progress, installs and restarts", async () => {
