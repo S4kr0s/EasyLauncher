@@ -88,6 +88,21 @@ describe("Settings › automatic update checks", () => {
     expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
   });
 
+  it("a failed save does not undo a switch flipped while it was running", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(api.saveSettings).mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    render(SettingsModal, { hubs: [], updater: new Updater(deps()), onClose: () => {} });
+    const slider = (await screen.findByRole("slider")) as HTMLInputElement;
+    await fireEvent.input(slider, { target: { value: "8192" } });
+    await fireEvent.change(slider);
+    await fireEvent.click(screen.getByRole("checkbox"));
+    fail(new Error("disk full"));
+    await waitFor(() => expect(stored.autoUpdate).toBe(false));
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    expect(stored.autoUpdate).toBe(false);
+  });
+
   it("with it on, the launch checks quietly; unreadable settings do not check", async () => {
     const on = deps();
     await new Updater(on).startup(api.getSettings);

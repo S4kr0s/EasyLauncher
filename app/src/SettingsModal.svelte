@@ -42,15 +42,22 @@
   }
 
   // A failed save shows the stored settings again, so a switch never looks off while the file says on.
+  // Not while a later save waits: that one writes the newer values (and reloads if it fails too).
+  let savesPending = 0;
   function save() {
+    savesPending++;
     return serial(async () => {
-      if (!settings) return;
-      saveError = null;
       try {
-        await api.saveSettings($state.snapshot(settings));
-      } catch (e) {
-        saveError = t("settings.notSaved", { error: String(e) });
-        settings = await api.getSettings().catch(() => settings);
+        if (!settings) return;
+        saveError = null;
+        try {
+          await api.saveSettings($state.snapshot(settings));
+        } catch (e) {
+          saveError = t("settings.notSaved", { error: String(e) });
+          if (savesPending === 1) settings = await api.getSettings().catch(() => settings);
+        }
+      } finally {
+        savesPending--;
       }
     });
   }
