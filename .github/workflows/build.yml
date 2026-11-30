@@ -146,7 +146,7 @@ jobs:
           echo "ok: signing failure fails the build"
       - shell: bash
         run: cp "$RUNNER_TEMP/ci.key.pub" ci.key.pub
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EasyLauncher-${{ matrix.os }}
           path: |
@@ -177,7 +177,7 @@ jobs:
           v=$(node -p "require('./app/package.json').version")
           node scripts/latest-json.mjs --version "$v" --artifacts dist --out release --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/v$v"
           head -c 2000 release/latest.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-preview
           path: release/latest.json
@@ -330,7 +330,7 @@ jobs:
       - name: Updater signatures verify against the committed key
         shell: bash
         run: node scripts/verify-minisign.mjs --pubkey app/src-tauri/updater.pub $(find target -path '*/release/bundle/*' \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.os }}
           path: |
