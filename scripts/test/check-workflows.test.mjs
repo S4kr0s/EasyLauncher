@@ -30,8 +30,9 @@ test("a correct release job passes", () => {
 test("secrets outside the release environment fail", () => {
   assert.match(problems({ "build.yml": secretStep }).join(), /reads secrets outside the release environment/);
   assert.match(problems({ "build.yml": job([`if: ${T}`, "env:", "  K: ${{ secrets['K'] }}"]) }).join(), /outside the release/);
-  for (const e of ["toJSON(secrets)", "toJSON( secrets )", "toJSON(\tsecrets)", "toJson(secrets)", "TOJSON(secrets)"])
+  for (const e of ["toJSON(secrets)", "toJSON( secrets )", "toJSON(\tsecrets)", "toJson(secrets)", "TOJSON(secrets)", "toJson (secrets)", "toJson\t(secrets)", "secrets . K", "format('{0}', secrets)"])
     assert.match(problems({ "build.yml": job([`if: ${T}`, `steps2: \${{ ${e} }}`]) }).join(), /outside the release/, e);
+  assert.deepEqual(problems({ "build.yml": job([`if: ${T}`, "env:", "  G: ${{ secrets . GITHUB_TOKEN }}"]) }), []);
   assert.match(problems({ "build.yml": `on: push\nenv:\n  K: \${{ secrets.K }}\njobs: {}\n` }).join(), /workflow-level env reads secrets/);
 });
 
