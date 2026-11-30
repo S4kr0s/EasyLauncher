@@ -27,11 +27,14 @@ export function versions(root) {
   };
 }
 
+/** Release versions: 1.0.0, or a prerelease such as 1.1.0-beta.1 (published as a GitHub prerelease). */
+export const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
 export function check(root, tag) {
   const v = versions(root);
   const want = v["Cargo.toml workspace.package.version"];
   const problems = [];
-  if (!want || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(want)) problems.push(`Cargo.toml has no valid workspace version (${want})`);
+  if (!want || !VERSION_RE.test(want)) problems.push(`Cargo.toml has no valid workspace version (${want})`);
   for (const [where, got] of Object.entries(v)) if (got !== want) problems.push(`${where} is ${got}, expected ${want}`);
   if (tag !== undefined && tag !== `v${want}`) problems.push(`tag ${tag} does not match version ${want} (expected v${want})`);
   return { version: want, problems };

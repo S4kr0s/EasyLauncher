@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, exis
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check } from "../check-version.mjs";
+import { check, VERSION_RE } from "../check-version.mjs";
 import { overlay, parse, ENDPOINT, NO_FEED } from "../tauri-overlay.mjs";
 import { build } from "../latest-json.mjs";
 import { verifyData } from "../verify-minisign.mjs";
@@ -31,8 +31,21 @@ function versionTree() {
 test("check-version: the repository agrees with itself", () => {
   const { version, problems } = check(root);
   assert.deepEqual(problems, []);
-  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.match(version, VERSION_RE);
   assert.deepEqual(check(root, `v${version}`).problems, []);
+});
+
+test("check-version: a prerelease version passes the same gates as a release", () => {
+  const { version } = check(root);
+  const beta = "1.0.1-beta.1";
+  assert.match(beta, VERSION_RE);
+  const { dir, edit } = versionTree();
+  for (const f of ["Cargo.toml", "app/package.json"]) edit(f, (t) => t.replaceAll(`version = "${version}"`, `version = "${beta}"`).replaceAll(`"version": "${version}"`, `"version": "${beta}"`));
+  edit("app/package-lock.json", (t) => t.replaceAll(`"version": "${version}"`, `"version": "${beta}"`));
+  edit("Cargo.lock", (t) => t.replace(/(name = "(?:easylauncher|easylauncher-core|ezl)"\nversion = )"[^"]+"/g, `$1"${beta}"`));
+  const r = check(dir, `v${beta}`);
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.version, beta);
 });
 
 test("check-version: each place that drifts is named", () => {
