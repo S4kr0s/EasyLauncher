@@ -65,6 +65,8 @@ test("sample refs: only v* tags are allowed", () => {
 test("github.ref_name, other workflows, computed names and reusable workflows fail", () => {
   assert.match(problems({ "build.yml": job(["if: startsWith(github.ref_name, 'v')", "environment: release"]) }).join(), /ref_name/);
   assert.match(problems({ "other.yml": job([`if: ${T}`, "environment: release"]) }).join(), /only build\.yml may/);
+  assert.match(problems({ "other.yml": job([`if: ${T}`, "environment: Release"]) }).join(), /only build\.yml may/);
+  assert.match(problems({ "other.yml": job([`if: ${T}`, "environment: { name: RELEASE }"]) }).join(), /only build\.yml may/);
   assert.match(problems({ "build.yml": job([`if: ${T}`, "environment: ${{ github.ref_name }}"]) }).join(), /computes its environment name/);
   assert.match(
     problems({ "build.yml": `on: push\njobs:\n  j:\n    if: ${T}\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n` }).join(),

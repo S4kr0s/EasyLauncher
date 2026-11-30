@@ -36,8 +36,9 @@ jobs:
       - name: Script tests
         run: node --test 'scripts/test/*.test.mjs'
       - name: Update download hosts are listed in Privacy
-        # Any public release asset takes the same redirect path as EasyLauncher's own.
-        run: node scripts/release-hosts.mjs https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_checksums.txt
+        # Any public repository's latest-release asset takes the same redirect path as EasyLauncher's own.
+        # EasyLauncher's feed is /releases/latest/download/latest.json: latest -> the tag's download -> asset host.
+        run: node scripts/release-hosts.mjs https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64
       - name: UI tests
         run: npm test && npx svelte-check --threshold warning
         working-directory: app
@@ -213,6 +214,9 @@ jobs:
           node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure --version "$new" --out "$RUNNER_TEMP/new.json"
           npx tauri build --bundles ${{ matrix.bundles }} --features updater-e2e --config "$RUNNER_TEMP/new.json"
           mkdir -p "$RUNNER_TEMP/new" && cp -R ../target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/new/"
+      - name: The e2e build has the hook the release check looks for
+        shell: bash
+        run: scripts/e2e-hook.sh present
       - name: Update end to end (macOS)
         if: runner.os == 'macOS'
         run: scripts/e2e/updater-mac.sh "$RUNNER_TEMP/old/EasyLauncher.app" "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP"
@@ -310,6 +314,9 @@ jobs:
           xcrun stapler validate "$app"
           xcrun stapler validate "$dmg"
           spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+      - name: The test-only updater-e2e hook is not in the release app
+        shell: bash
+        run: scripts/e2e-hook.sh absent
       - name: Updater signatures verify against the committed key
         shell: bash
         run: node scripts/verify-minisign.mjs --pubkey app/src-tauri/updater.pub $(find target -path '*/release/bundle/*' \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))

@@ -206,3 +206,10 @@ test("release-hosts: every redirect host of a download must be a listed contact"
   assert.deepEqual(await unlisted("https://github.com/o/r/releases/download/v1/b", fake), ["objects.example.net"]);
   assert.ok(contactHosts().has("release-assets.githubusercontent.com"));
 });
+
+test("the updater-e2e feature is never on by default", () => {
+  const toml = readFileSync(join(here, "..", "..", "app", "src-tauri", "Cargo.toml"), "utf8");
+  const features = toml.slice(toml.indexOf("[features]")).split(/\n\[/)[0];
+  assert.match(features, /^updater-e2e = \[\]$/m);
+  assert.doesNotMatch(features.match(/^default\s*=.*$/m)?.[0] ?? "", /updater-e2e/);
+});

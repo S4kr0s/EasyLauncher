@@ -84,7 +84,11 @@ function usesSecrets(job) {
   return false;
 }
 
-const envName = (job) => (typeof job.environment === "string" ? job.environment : job.environment?.name);
+// GitHub matches environment names case-insensitively: "Release" is the protected "release".
+const envName = (job) => {
+  const n = typeof job.environment === "string" ? job.environment : job.environment?.name;
+  return typeof n === "string" ? n.trim().toLowerCase() : n;
+};
 
 export function checkWorkflows(dir) {
   const problems = [];

@@ -1,7 +1,7 @@
 // Follows a GitHub release download the way the updater does and checks that every host
 // on the way (the release page and its redirect targets) is in app/src/lib/contacts.ts,
 // which contacts.test.ts keeps equal to README's privacy section.
-//   node scripts/release-hosts.mjs <release asset URL>
+//   node scripts/release-hosts.mjs <release asset URL>   (a /releases/latest/download/… URL, like the feed's)
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

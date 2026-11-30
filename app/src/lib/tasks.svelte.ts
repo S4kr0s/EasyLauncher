@@ -1,5 +1,5 @@
 import type { CoreEvent, Missing } from "./api";
-import { t as t_ } from "./i18n";
+import { t as t_, message } from "./i18n";
 
 export class Task {
   running = $state(false);
@@ -67,7 +67,7 @@ class Tasks {
     try {
       await call();
     } catch (e) {
-      this.done(id, String(e));
+      this.done(id, message(String(e)));
     }
   }
 
