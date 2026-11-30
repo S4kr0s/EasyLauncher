@@ -13,11 +13,20 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let showAdvanced = $state(false);
+  let saveError = $state<string | null>(null);
 
   onMount(async () => (settings = await api.getSettings()));
 
+  // A failed save shows the stored settings again, so a switch never looks off while the file says on.
   async function save() {
-    if (settings) await api.saveSettings($state.snapshot(settings));
+    if (!settings) return;
+    saveError = null;
+    try {
+      await api.saveSettings($state.snapshot(settings));
+    } catch (e) {
+      saveError = t("settings.notSaved", { error: String(e) });
+      settings = await api.getSettings().catch(() => settings);
+    }
   }
 
   async function addHub() {
@@ -70,6 +79,8 @@
         <h3>{t("updates.title")}</h3>
         <UpdatesSection {updater} busy={tasks.anyRunning} bind:auto={settings.autoUpdate} onAutoChange={save} />
       {/if}
+
+      {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
 
       <button class="ghost link" onclick={() => (showAdvanced = !showAdvanced)}>{showAdvanced ? t("settings.hideAdvanced") : t("settings.showAdvanced")}</button>
       {#if showAdvanced}

@@ -13,7 +13,11 @@ export function warnings(text) {
   const found = new Set();
   for (const raw of text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r?\n/)) {
     const line = raw.trim();
-    const m = /^warning(?:\[[\w-]+\])?:\s*(.+)$/.exec(line) ?? /^Warn\s+(.+)$/.exec(line) ?? /^\(!\)\s*(.+)$/.exec(line); // cargo/rustc, Tauri, Vite
+    const m =
+      /^warning(?:\[[\w-]+\])?:\s*(.+)$/.exec(line) ?? // cargo, rustc
+      /^Warn\s+(.+)$/.exec(line) ?? // Tauri
+      /^\(!\)\s*(.+)$/.exec(line) ?? // Vite
+      /^(warning \d+:\s*.+)$/.exec(line); // makensis ("warning 6000: unknown variable/constant ..."), kept with its number
     if (m && !/ generated \d+ warnings?\b/.test(m[1])) found.add(m[1].trim());
   }
   return [...found];

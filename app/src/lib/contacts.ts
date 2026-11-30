@@ -1,5 +1,6 @@
 // Every host the app itself talks to. README's privacy section lists the same
-// hosts; contacts.test.ts checks both against the source.
+// hosts; contacts.test.ts checks both against the source and against the hosts
+// that loader profiles name at run time (test/fixtures/loader-profile-hosts.json).
 
 export type Contact = { host: string; why: { en: string; de: string } };
 
@@ -12,6 +13,8 @@ export const CONTACTS: Contact[] = [
   { host: "resources.download.minecraft.net", why: { en: "Minecraft assets", de: "Minecraft-Spieldaten" } },
   { host: "meta.fabricmc.net", why: { en: "Fabric loader", de: "Fabric-Loader" } },
   { host: "meta.quiltmc.org", why: { en: "Quilt loader", de: "Quilt-Loader" } },
+  { host: "maven.fabricmc.net", why: { en: "Fabric and Quilt libraries", de: "Fabric- und Quilt-Bibliotheken" } },
+  { host: "maven.quiltmc.org", why: { en: "Quilt libraries", de: "Quilt-Bibliotheken" } },
   { host: "maven.minecraftforge.net", why: { en: "Forge loader", de: "Forge-Loader" } },
   { host: "files.minecraftforge.net", why: { en: "Forge versions", de: "Forge-Versionen" } },
   { host: "maven.neoforged.net", why: { en: "NeoForge loader", de: "NeoForge-Loader" } },

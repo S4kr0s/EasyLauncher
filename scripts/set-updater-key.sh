@@ -17,22 +17,24 @@ if [ -e "$pub" ]; then
 fi
 scripts/setup-release-env.sh --check > /dev/null || { echo "Run scripts/setup-release-env.sh first." >&2; exit 1; }
 
+# The password never goes on a command line (other local processes can read those): Tauri asks
+# for it itself when it makes the key, and the probe below gets it through its environment.
 mkdir -p "$(dirname "$key")"
 if [ ! -e "$key" ]; then
-  read -rsp "New password for the updater key: " pw; echo
-  read -rsp "Again: " pw2; echo
-  [ "$pw" = "$pw2" ] && [ -n "$pw" ] || { echo "Passwords differ or are empty." >&2; exit 1; }
-  (cd app && npx tauri signer generate --ci -p "$pw" -w "$key")
+  echo "Tauri now asks for a new password for the updater key (it must not be empty)."
+  (cd app && npx tauri signer generate -w "$key")
   chmod 600 "$key"
+  read -rsp "The same password once more, to check it and upload it: " pw; echo
 else
   echo "Using the existing key $key"
   read -rsp "Its password: " pw; echo
 fi
+[ -n "$pw" ] || { echo "The password is empty." >&2; exit 1; }
 
 # The password must open the key: a typo here would upload a password the tag build cannot use.
 probe=$(mktemp -d); trap 'rm -rf "$probe"' EXIT
 echo probe > "$probe/f"
-(cd app && npx tauri signer sign -f "$key" -p "$pw" "$probe/f" > /dev/null 2>&1) || { echo "That password does not open $key." >&2; exit 1; }
+(cd app && TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$pw" npx tauri signer sign -f "$key" "$probe/f" > /dev/null 2>&1) || { echo "That password does not open $key." >&2; exit 1; }
 
 # The public key must belong to that private key: verify the probe's signature with it.
 base64 --decode < "$key.pub" > "$probe/updater.pub"

@@ -73,6 +73,8 @@ EasyLauncher has no account of its own, no server, no analytics and no ads. It c
 - `resources.download.minecraft.net`: Minecraft assets
 - `meta.fabricmc.net`: Fabric loader
 - `meta.quiltmc.org`: Quilt loader
+- `maven.fabricmc.net`: Fabric and Quilt libraries
+- `maven.quiltmc.org`: Quilt libraries
 - `maven.minecraftforge.net`: Forge loader
 - `files.minecraftforge.net`: Forge versions
 - `maven.neoforged.net`: NeoForge loader
@@ -88,6 +90,9 @@ EasyLauncher has no account of its own, no server, no analytics and no ads. It c
 - the hub and pack links you add, the file links in those packs, and the image links in them.
 
 Microsoft sign-in tokens stay in the data folder on your computer.
+
+On Windows, the installer downloads Microsoft's WebView2 runtime from `go.microsoft.com` if your
+computer doesn't have it yet (Windows 10 and 11 usually do).
 
 ## License
 

@@ -46,6 +46,16 @@ describe("Settings › automatic update checks", () => {
     expect(d.check).toHaveBeenCalledOnce();
   });
 
+  it("a save that fails shows the stored setting again and says so", async () => {
+    vi.mocked(api.saveSettings).mockRejectedValueOnce(new Error("read-only folder"));
+    render(SettingsModal, { hubs: [], updater: new Updater(deps()), onClose: () => {} });
+    const box = (await screen.findByRole("checkbox")) as HTMLInputElement;
+    await fireEvent.click(box);
+    expect((await screen.findByRole("alert")).textContent).toContain("read-only folder");
+    await waitFor(() => expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true));
+    expect(stored.autoUpdate).toBe(true);
+  });
+
   it("with it on, the launch checks quietly; unreadable settings do not check", async () => {
     const on = deps();
     await new Updater(on).startup(api.getSettings);

@@ -108,6 +108,9 @@ describe("language and formatting", () => {
     setLocale("en-US", "en-US", { decimal: ",", group: "." });
     expect(gb(4096)).toBe("4,0");
     expect(num(1234567)).toBe("1.234.567");
+    // Windows digit grouping off: no group separator at all.
+    setLocale("en-US", "en-US", { decimal: ".", group: "" });
+    expect(num(1234)).toBe("1234");
     setLocale("en-US", "en-US", null);
     expect(num(1234.5, 1)).toBe("1,234.5");
   });

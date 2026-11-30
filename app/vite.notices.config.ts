@@ -3,6 +3,7 @@
 import { defineConfig, mergeConfig } from "vite";
 import license from "rollup-plugin-license";
 import base from "./vite.config";
+import { licenseText } from "./notices-text";
 
 const out = process.env.NOTICES_OUT;
 if (!out) throw new Error("NOTICES_OUT is not set");
@@ -20,7 +21,7 @@ export default defineConfig((env) =>
               return (
                 "## npm packages\n\n" +
                 rows
-                  .map((d) => `### ${d.name} ${d.version}\n\nLicense: ${d.license ?? "unknown"}\n\n\`\`\`\n${(d.licenseText ?? "").trim()}\n\`\`\`\n`)
+                  .map((d) => `### ${d.name} ${d.version}\n\nLicense: ${d.license ?? "unknown"}\n\n\`\`\`\n${licenseText(d)}\n\`\`\`\n`)
                   .join("\n")
               );
             },

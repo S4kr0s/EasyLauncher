@@ -219,7 +219,7 @@ jobs:
         working-directory: app
         run: |
           old=$(node -p "require('./package.json').version")
-          new=$(node -p "const v='$old'.split('.'); v[2] = +v[2] + 1; v.join('.')")
+          new=$(node ../scripts/next-patch.mjs "$old")
           echo "OLD_VERSION=$old" >> "$GITHUB_ENV"; echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
           node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure --version "$new" --out "$RUNNER_TEMP/new.json"
           npx tauri build --bundles ${{ matrix.bundles }} --features updater-e2e --config "$RUNNER_TEMP/new.json"

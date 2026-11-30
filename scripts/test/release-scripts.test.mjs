@@ -268,3 +268,34 @@ test("e2e scripts never negate a check with !, which set -e ignores", () => {
     assert.deepEqual(bad, [], `${f}: a bare "! cmd" never fails the script under set -e`);
   }
 });
+
+// Any local process can read another's command line (ps), so the updater key's password never goes there.
+export function passwordArgs(script) {
+  return script.split("\n").filter((l) => /tauri\s+signer\b/.test(l) && /\s(-p|--password)(\s|=)/.test(l));
+}
+
+test("set-updater-key.sh never puts the key password on a command line", () => {
+  const script = readFileSync(join(root, "scripts", "set-updater-key.sh"), "utf8");
+  assert.deepEqual(passwordArgs(script), []);
+  assert.match(script, /TAURI_SIGNING_PRIVATE_KEY_PASSWORD="\$pw" npx tauri signer sign/);
+  assert.equal(passwordArgs('(cd app && npx tauri signer sign -f "$key" -p "$pw" "$probe/f")').length, 1);
+  assert.equal(passwordArgs('npx tauri signer generate --ci --password "$pw" -w k').length, 1);
+});
+
+test("makensis warnings count too", async () => {
+  const { warnings } = await import("../build-warnings.mjs");
+  const log = "Processing script file: installer.nsi\n1 warning:\nwarning 6000: unknown variable/constant \"FOO\" detected, ignoring (installer.nsi:12)\n";
+  assert.deepEqual(warnings(log), ['warning 6000: unknown variable/constant "FOO" detected, ignoring (installer.nsi:12)']);
+});
+
+test("the e2e build's next version handles prereleases", async () => {
+  const { nextPatch } = await import("../next-patch.mjs");
+  assert.equal(nextPatch("1.0.0"), "1.0.1");
+  assert.equal(nextPatch("1.0.9"), "1.0.10");
+  assert.equal(nextPatch("1.0.1-beta.1"), "1.0.2");
+  assert.throws(() => nextPatch("1.0"), /not a version/);
+  const wf = readFileSync(join(root, ".github", "workflows", "build.yml"), "utf8");
+  assert.match(wf, /new=\$\(node \.\.\/scripts\/next-patch\.mjs "\$old"\)/);
+  // The old inline split('.') made 1.0.NaN.1 from a prerelease.
+  assert.doesNotMatch(wf, /split\('\.'\)/);
+});

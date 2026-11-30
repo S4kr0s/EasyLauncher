@@ -65,3 +65,29 @@ test("only one EasyLauncher runs: single-instance is the first plugin", () => {
   const plugins = [...lib.matchAll(/\.plugin\((tauri_plugin_[a-z_]+)::/g)].map((m) => m[1]);
   assert.equal(plugins[0], "tauri_plugin_single_instance");
 });
+
+// Every command the UI invokes must be registered with the app, or the packaged app fails at that
+// call while the mocked UI tests (which stub invoke) stay green: Install needs begin_app_update,
+// About's version needs app_info.
+export function invokedCommands(text) {
+  return [...text.matchAll(/\binvoke(?:<[^>]*>)?\(\s*["']([\w-]+)["']/g)].map((m) => m[1]);
+}
+
+export function registeredCommands(rust) {
+  const list = /generate_handler!\[([^\]]*)\]/.exec(rust)?.[1] ?? "";
+  return list.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+test("every command the UI invokes is registered", () => {
+  const calls = new Set(sources(join(app, "src")).flatMap((f) => invokedCommands(readFileSync(f, "utf8"))));
+  for (const c of ["begin_app_update", "end_app_update", "app_info", "updater_info", "save_settings"]) assert.ok(calls.has(c), `the UI no longer invokes ${c}`);
+  const registered = registeredCommands(readFileSync(join(app, "src-tauri", "src", "lib.rs"), "utf8"));
+  assert.deepEqual([...calls].filter((c) => !registered.includes(c)), []);
+});
+
+test("a command missing from generate_handler is caught", () => {
+  const rust = "tauri::generate_handler![\n  overview,\n  app_info\n]";
+  assert.deepEqual(registeredCommands(rust), ["overview", "app_info"]);
+  assert.deepEqual(invokedCommands(`invoke<void>("begin_app_update"); invoke('app_info', {})`), ["begin_app_update", "app_info"]);
+  assert.equal(registeredCommands(rust).includes("begin_app_update"), false);
+});

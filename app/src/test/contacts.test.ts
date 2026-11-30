@@ -30,6 +30,21 @@ describe("network contacts", () => {
     expect([...hosts].filter((h) => !listed.has(h))).toEqual([]);
   });
 
+  it("the library hosts that Fabric and Quilt profiles name at run time are listed", () => {
+    const profiles = JSON.parse(readFileSync(join(__dirname, "fixtures", "loader-profile-hosts.json"), "utf8"));
+    const runtime = [...profiles.fabric, ...profiles.quilt].map((u: string) => new URL(u).host);
+    expect(runtime).toContain("maven.quiltmc.org");
+    const listed = new Set(CONTACTS.map((c) => c.host));
+    expect(runtime.filter((h) => !listed.has(h))).toEqual([]);
+  });
+
+  it("README names the WebView2 download of the Windows installer", () => {
+    const conf = JSON.parse(readFileSync(join(root, "app", "src-tauri", "tauri.conf.json"), "utf8"));
+    const mode = conf.bundle?.windows?.webviewInstallMode?.type ?? "downloadBootstrapper";
+    const readme = readFileSync(join(root, "README.md"), "utf8");
+    if (["downloadBootstrapper", "embedBootstrapper"].includes(mode)) expect(readme.slice(readme.indexOf("## Privacy"))).toContain("`go.microsoft.com`");
+  });
+
   it("the updater endpoint's host is listed", () => {
     const wf = readFileSync(join(root, "scripts", "tauri-overlay.mjs"), "utf8");
     const endpoint = wf.match(/https:\/\/([a-z0-9.-]+)\/S4kr0s\/EasyLauncher\/releases/)?.[1];

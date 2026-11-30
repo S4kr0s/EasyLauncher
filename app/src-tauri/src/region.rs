@@ -34,7 +34,16 @@ pub fn format_locale() -> Option<String> {
 #[cfg(windows)]
 pub fn number_symbols() -> Option<NumberSymbols> {
     let out = international()?;
-    symbols(reg_value(&out, "sDecimal")?, reg_value(&out, "sThousand")?)
+    symbols(reg_value(&out, "sDecimal")?, reg_group(&out)?)
+}
+
+/// The grouping separator, or none when digit grouping is off ("Digit grouping: 123456789" sets sGrouping to 0).
+#[allow(dead_code)]
+fn reg_group(s: &str) -> Option<String> {
+    if reg_value(s, "sGrouping").is_some_and(|g| g.trim() == "0") {
+        return Some(String::new());
+    }
+    reg_value(s, "sThousand")
 }
 
 #[cfg(target_os = "macos")]
@@ -66,7 +75,8 @@ pub struct NumberSymbols {
 #[allow(dead_code)]
 fn symbols(decimal: String, group: String) -> Option<NumberSymbols> {
     let ok = |s: &str| (1..=3).contains(&s.chars().count()) && !s.chars().any(|c| c.is_ascii_digit() || c.is_control());
-    (ok(&decimal) && ok(&group) && decimal != group).then_some(NumberSymbols { decimal, group })
+    // An empty group means no grouping at all.
+    (ok(&decimal) && (group.is_empty() || ok(&group)) && decimal != group).then_some(NumberSymbols { decimal, group })
 }
 
 /// A REG_SZ value of `reg query`: "    sDecimal    REG_SZ    ," -> ",". The value may be a space.
@@ -132,5 +142,14 @@ mod tests {
         assert_eq!(icu_symbol(icu, 2), None);
         assert_eq!(symbols("1".into(), ".".into()), None);
         assert_eq!(symbols(",".into(), ",".into()), None);
+    }
+
+    #[test]
+    fn digit_grouping_off_means_no_group_separator() {
+        let off = "    sDecimal    REG_SZ    .\r\n    sGrouping    REG_SZ    0\r\n    sThousand    REG_SZ    ,\r\n";
+        assert_eq!(symbols(reg_value(off, "sDecimal").unwrap(), reg_group(off).unwrap()), Some(NumberSymbols { decimal: ".".into(), group: "".into() }));
+        let on = "    sDecimal    REG_SZ    .\r\n    sGrouping    REG_SZ    3;0\r\n    sThousand    REG_SZ    ,\r\n";
+        assert_eq!(reg_group(on).as_deref(), Some(","));
+        assert_eq!(symbols("".into(), ",".into()), None);
     }
 }
