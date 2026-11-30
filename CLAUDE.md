@@ -12,7 +12,7 @@ Parts: `packages/core` (lib), `cli` (`ezl`), `app` (Tauri + Svelte). Cargo works
 - Never log full java command lines or classpaths (huge). Never read other launchers' account files.
 - The pack format is a public contract (schema 1). Additive changes only; bump `SCHEMA` otherwise.
 - Version: only the root `Cargo.toml` (`workspace.package.version`) and `app/package.json`;
-  `scripts/check-version.sh` keeps them, `package-lock.json` and `Cargo.lock` equal. Releases are `v*` tags.
+  `node scripts/check-version.mjs` keeps them, `package-lock.json` and `Cargo.lock` equal. Releases are `v*` tags.
 - UI checks: `cd app && npm test && npx svelte-check`. UI text goes through `src/lib/i18n.ts` (en, de);
   network hosts through `src/lib/contacts.ts` and the README Privacy section. Both are tested.
 - Workflow scripts: `node --test 'scripts/test/*.test.mjs'` (latest.json, Tauri overlay, workflow guard).

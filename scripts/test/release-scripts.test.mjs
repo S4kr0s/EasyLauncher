@@ -228,3 +228,29 @@ test("build-warnings: a new cargo, rustc or Tauri warning fails; main's do not",
   assert.deepEqual(unexpected(log, allowed("# main\nsomething odd\n")), ["unused variable: `x`", "Signing with an ad-hoc identity"]);
   assert.deepEqual(unexpected("   Finished `release` profile\n", []), []);
 });
+
+test("check-minos: every slice needs a deployment target of at most the maximum", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { chmodSync } = await import("node:fs");
+  const script = fileURLToPath(new URL("../check-minos.sh", import.meta.url));
+  // Fake lipo/vtool: the slices and their load commands come from the environment.
+  const run = (archs, builds, max = "11.0") => {
+    const bin = mkdtempSync(join(tmpdir(), "minos-"));
+    writeFileSync(join(bin, "lipo"), `#!/usr/bin/env bash\necho "${archs}"\n`);
+    writeFileSync(join(bin, "vtool"), `#!/usr/bin/env bash\ncat "$(dirname "$0")/$2.txt"\n`); // vtool -arch <a> -show-build <bin>
+    for (const [a, out] of Object.entries(builds)) writeFileSync(join(bin, `${a}.txt`), `${out}\n`);
+    for (const f of ["lipo", "vtool"]) chmodSync(join(bin, f), 0o755);
+    return spawnSync("bash", [script, "app", max], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+  };
+  const build = (v) => `Load command 10\n      cmd LC_BUILD_VERSION\n    minos ${v}\n      sdk 15.0\n     tool LD\n  version 1100.0`;
+  const legacy = (v) => `Load command 9\n      cmd LC_VERSION_MIN_MACOSX\n  version ${v}\n      sdk 15.0`;
+  assert.equal(run("x86_64 arm64", { x86_64: legacy("10.15"), arm64: build("11.0") }).status, 0);
+  assert.equal(run("x86_64 arm64", { x86_64: build("10.13"), arm64: build("11.0") }).status, 0);
+  const newer = run("x86_64 arm64", { x86_64: build("10.15"), arm64: build("12.0") });
+  assert.equal(newer.status, 1);
+  assert.match(newer.stderr, /arm64\): needs macOS 12\.0/);
+  const none = run("x86_64 arm64", { x86_64: build("10.15"), arm64: "Load command 10\n      cmd LC_SOURCE_VERSION" });
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /arm64\): no deployment target/);
+  assert.equal(run("x86_64", { x86_64: build("11.0.1") }).status, 1);
+});

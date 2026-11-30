@@ -108,7 +108,7 @@ jobs:
             archs=$(lipo -archs "$bin")
             for a in arm64 x86_64; do [[ " $archs " == *" $a "* ]] || { echo "the app binary has no $a slice (has: $archs)" >&2; exit 1; }; done
             [ "$min" = 11.0 ] || { echo "LSMinimumSystemVersion is $min, README says 11" >&2; exit 1; }
-            ! vtool -show-build "$bin" | awk '/minos/ {print $2}' | grep -vx '1[01]\.0' || { echo "a slice needs newer than macOS 11" >&2; exit 1; }
+            scripts/check-minos.sh "$bin" 11.0
           else
             exe=$(find target/release -maxdepth 1 -iname 'easylauncher.exe' | head -1)
             got=$(powershell -NoProfile -Command "(Get-Item '$exe').VersionInfo.ProductVersion" | tr -d '\r')

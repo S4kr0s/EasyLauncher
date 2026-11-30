@@ -26,6 +26,6 @@ Set `EASYLAUNCHER_HOME` to a scratch folder while testing so your real projects 
 - UI text goes through `app/src/lib/i18n.ts` in English and German; `npm test` fails on text that doesn't.
 - A new network host goes into `app/src/lib/contacts.ts` and the README's Privacy section; `npm test` checks both.
 - After changing dependencies, run `scripts/notices.sh` and commit `THIRD_PARTY_NOTICES.md`.
-- The version lives only in the root `Cargo.toml` (and `app/package.json`, kept equal by `scripts/check-version.sh`).
+- The version lives only in the root `Cargo.toml` (and `app/package.json`, kept equal by `node scripts/check-version.mjs`).
 
 By contributing you agree that your contribution is released under the MIT license.
