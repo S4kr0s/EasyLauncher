@@ -260,3 +260,11 @@ test("check-minos: every slice needs a deployment target of at most the maximum"
   assert.match(none.stderr, /arm64\): no deployment target/);
   assert.equal(run("x86_64", { x86_64: build("11.0.1") }).status, 1);
 });
+
+test("e2e scripts never negate a check with !, which set -e ignores", () => {
+  for (const f of ["updater-mac.sh", "updater-windows.sh"]) {
+    const text = readFileSync(fileURLToPath(new URL(`../e2e/${f}`, import.meta.url)), "utf8");
+    const bad = text.split("\n").filter((l) => /^\s*!\s/.test(l));
+    assert.deepEqual(bad, [], `${f}: a bare "! cmd" never fails the script under set -e`);
+  }
+});

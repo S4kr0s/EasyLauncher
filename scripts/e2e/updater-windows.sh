@@ -78,7 +78,7 @@ node "$here/scripts/latest-json.mjs" --version $NEW_VERSION --artifacts "$new_di
 for f in "$site"/*.app.tar.gz "$site"/*-setup.exe; do [ -f "$f" ] && printf x >> "$f"; done
 run_app
 grep -q "^error install: .*signature verification failed" "$log"
-! grep -q "^installed" "$log"
+if grep -q "^installed" "$log"; then echo "a refused update still logged an install" >&2; exit 1; fi
 sleep 5
 [[ "$(version)" == $OLD_VERSION* ]] || { echo "changed bytes were installed" >&2; exit 1; }
 echo "ok: changed bytes under a valid signature for $NEW_VERSION were refused"

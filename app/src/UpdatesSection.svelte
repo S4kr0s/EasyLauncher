@@ -43,7 +43,10 @@
       <div class="row"><button onclick={() => updater.restart()}>{t("updates.restart")}</button></div>
     {:else if s.kind === "error"}
       <p class="error">{t("updates.failed", { error: s.message })}</p>
-      <div class="row"><button onclick={() => updater.retry()}>{t("updates.retry")}</button></div>
+      <!-- Retrying a failed install installs: like Install, it waits while a game or install runs. -->
+      {@const waits = busy && s.retry === "install"}
+      <div class="row"><button disabled={waits} onclick={() => !waits && updater.retry()}>{t("updates.retry")}</button></div>
+      {#if waits}<p class="hint">{t("updates.inUse")}</p>{/if}
     {:else}
       {#if s.kind === "none"}
         <p class="hint">{t("updates.none", { version: info.version })}</p>

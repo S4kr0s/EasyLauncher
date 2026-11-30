@@ -39,6 +39,25 @@ describe("Settings › Updates", () => {
     expect(screen.queryByText(/Close the game/)).toBeNull();
   });
 
+  it("after a failed install, Try again waits with a hint while a game or install runs", async () => {
+    const found = fakeUpdate("1.0.1", [], "connection reset");
+    const d = deps({ check: vi.fn(async () => found) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state).toMatchObject({ kind: "error", retry: "install" });
+    const r = render(UpdatesSection, { updater: u, busy: true });
+    const retry = screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement;
+    expect(retry.disabled).toBe(true);
+    expect(screen.getByText("Close the game and wait for installs to finish, then update.")).toBeTruthy();
+    await fireEvent.click(retry);
+    expect(d.check).toHaveBeenCalledTimes(1);
+    expect(found.downloadAndInstall).toHaveBeenCalledTimes(1);
+    await r.rerender({ updater: u, busy: false });
+    expect(retry.disabled).toBe(false);
+    expect(screen.queryByText(/Close the game/)).toBeNull();
+  });
+
   it("while a version is offered, Check for updates finds a newer one", async () => {
     const d = deps({ check: vi.fn(async () => fakeUpdate("1.0.1")) });
     const u = new Updater(d);
