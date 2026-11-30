@@ -32,9 +32,10 @@ describe("network contacts", () => {
 
   it("the library hosts that loader profiles and Forge mirrors name at run time are listed", () => {
     const profiles = JSON.parse(readFileSync(join(__dirname, "fixtures", "loader-profile-hosts.json"), "utf8"));
-    const runtime = [...profiles.fabric, ...profiles.quilt, ...profiles.forgeMirrors].map((u: string) => new URL(u).host);
+    const runtime = [...profiles.fabric, ...profiles.quilt, ...profiles.forgeMirrors, ...profiles.forgeInstaller].map((u: string) => new URL(u).host);
     expect(runtime).toContain("maven.creeperhost.net");
     expect(runtime).toContain("maven.quiltmc.org");
+    expect(runtime).toContain("sessionserver.mojang.com");
     const listed = new Set(CONTACTS.map((c) => c.host));
     expect(runtime.filter((h) => !listed.has(h))).toEqual([]);
   });

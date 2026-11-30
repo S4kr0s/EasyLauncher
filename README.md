@@ -78,6 +78,8 @@ EasyLauncher has no account of its own, no server, no analytics and no ads. It c
 - `maven.minecraftforge.net`: Forge loader
 - `files.minecraftforge.net`: Forge versions
 - `maven.creeperhost.net`: Forge libraries, when Forge's installer picks this mirror
+- `sessionserver.mojang.com`: looked up (DNS only) by Forge's installer
+- `authserver.mojang.com`: looked up (DNS only) by Forge's installer
 - `maven.neoforged.net`: NeoForge loader
 - `api.modrinth.com`: mod files from Modrinth
 - `www.curseforge.com`: download pages, opened in your browser

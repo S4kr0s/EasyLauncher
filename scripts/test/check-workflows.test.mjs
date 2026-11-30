@@ -77,3 +77,10 @@ test("github.ref_name, other workflows, computed names and reusable workflows fa
     /passes secrets to a reusable workflow/,
   );
 });
+
+test("a release step must mark v*-* tags as prereleases", () => {
+  const release = (w) => `on: push\njobs:\n  r:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: softprops/action-gh-release@v2\n${w}`;
+  assert.match(problems({ "a.yml": release("        with:\n          files: x\n") }).join(), /prerelease/);
+  assert.match(problems({ "a.yml": release("        with:\n          prerelease: false\n") }).join(), /prerelease/);
+  assert.deepEqual(problems({ "a.yml": release("        with:\n          prerelease: ${{ contains(github.ref, '-') }}\n") }), []);
+});

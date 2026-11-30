@@ -18,6 +18,8 @@ export const CONTACTS: Contact[] = [
   { host: "maven.minecraftforge.net", why: { en: "Forge loader", de: "Forge-Loader" } },
   { host: "files.minecraftforge.net", why: { en: "Forge versions", de: "Forge-Versionen" } },
   { host: "maven.creeperhost.net", why: { en: "Forge libraries, when Forge's installer picks this mirror", de: "Forge-Bibliotheken, wenn der Forge-Installer diesen Spiegel wählt" } },
+  { host: "sessionserver.mojang.com", why: { en: "looked up (DNS only) by Forge's installer", de: "vom Forge-Installer nachgeschlagen (nur DNS)" } },
+  { host: "authserver.mojang.com", why: { en: "looked up (DNS only) by Forge's installer", de: "vom Forge-Installer nachgeschlagen (nur DNS)" } },
   { host: "maven.neoforged.net", why: { en: "NeoForge loader", de: "NeoForge-Loader" } },
   { host: "api.modrinth.com", why: { en: "mod files from Modrinth", de: "Mod-Dateien von Modrinth" } },
   { host: "www.curseforge.com", why: { en: "download pages, opened in your browser", de: "Download-Seiten, im Browser geöffnet" } },

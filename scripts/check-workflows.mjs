@@ -12,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const { parse } = createRequire(join(here, "..", "app", "package.json"))("yaml");
 
 export const TAG_CONDITION = "startsWith(github.ref, 'refs/tags/v')";
+export const PRERELEASE = "contains(github.ref, '-')";
 const RELEASE_FILE = "build.yml";
 
 const strip = (s) => String(s ?? "").replace(/^\s*\$\{\{\s*/, "").replace(/\s*\}\}\s*$/, "").trim();
@@ -87,6 +88,11 @@ export function checkWorkflows(dir) {
       if ((secret || env === "release") && /ref_name/.test(String(job.if ?? ""))) problems.push(`${f}: job ${id} tests github.ref_name; use ${TAG_CONDITION}`);
       if ((secret || env === "release") && !tagOnly(job.if)) problems.push(`${f}: job ${id} must run only for v* tags (if: ${TAG_CONDITION})`);
       if (job.uses && job.secrets) problems.push(`${f}: job ${id} passes secrets to a reusable workflow`);
+      // A tag such as v1.1.0-beta.1 must publish as a prerelease, or the update feed (releases/latest) offers it to everyone.
+      for (const step of job.steps ?? []) {
+        if (/^softprops\/action-gh-release@/.test(String(step.uses ?? "")) && strip(step.with?.prerelease) !== PRERELEASE)
+          problems.push(`${f}: job ${id} publishes a release without prerelease: \${{ ${PRERELEASE} }}`);
+      }
     }
   }
   return problems;

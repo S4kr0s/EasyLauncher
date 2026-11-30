@@ -21,7 +21,38 @@ fn international() -> Option<String> {
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    // reg.exe writes redirected output in the OEM code page (437, 850, 866 …), not UTF-8.
+    out.status.success().then(|| oem_text(&out.stdout)).flatten()
+}
+
+#[cfg(windows)]
+fn oem_text(bytes: &[u8]) -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetOEMCP() -> u32;
+    }
+    decode_code_page(unsafe { GetOEMCP() }, bytes)
+}
+
+/// Text in a Windows code page, decoded with MultiByteToWideChar.
+#[cfg(windows)]
+fn decode_code_page(code_page: u32, bytes: &[u8]) -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MultiByteToWideChar(cp: u32, flags: u32, src: *const u8, src_len: i32, dst: *mut u16, dst_len: i32) -> i32;
+    }
+    if bytes.is_empty() {
+        return Some(String::new());
+    }
+    let len = i32::try_from(bytes.len()).ok()?;
+    // SAFETY: src is valid for len bytes; the first call only sizes, the second writes at most n units.
+    let n = unsafe { MultiByteToWideChar(code_page, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0) };
+    if n <= 0 {
+        return None;
+    }
+    let mut wide = vec![0u16; n as usize];
+    let n = unsafe { MultiByteToWideChar(code_page, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), n) };
+    (n > 0).then(|| String::from_utf16_lossy(&wide[..n as usize]))
 }
 
 #[cfg(windows)]
@@ -144,6 +175,19 @@ fn valid(tag: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// reg.exe output on a US-English (code page 437) Windows with "·" as the decimal symbol
+    /// and a no-break space (0xFF) as the grouping symbol.
+    #[cfg(windows)]
+    #[test]
+    fn decodes_reg_output_in_the_oem_code_page() {
+        let raw = b"\r\nHKEY_CURRENT_USER\\Control Panel\\International\r\n    sDecimal    REG_SZ    \xFA\r\n    sThousand    REG_SZ    \xFF\r\n";
+        let text = decode_code_page(437, raw).unwrap();
+        assert_eq!(symbols(reg_value(&text, "sDecimal").unwrap(), reg_group(&text).unwrap()),
+            Some(NumberSymbols { decimal: "\u{b7}".into(), group: "\u{a0}".into() }));
+        // The old UTF-8 decoding turned both into U+FFFD.
+        assert!(String::from_utf8_lossy(raw).contains('\u{fffd}'));
+    }
 
     #[test]
     fn reads_the_format_locale() {

@@ -99,7 +99,6 @@ jobs:
           # Repository variable, once the Microsoft app is approved.
           EASYLAUNCHER_MS_CLIENT_ID: ${{ vars.EASYLAUNCHER_MS_CLIENT_ID }}
       - name: App crate tests
-        if: runner.os == 'macOS'
         run: cargo test -p easylauncher
       - name: Updater signatures verify
         shell: bash
@@ -367,5 +366,7 @@ jobs:
           ls -la release
       - uses: softprops/action-gh-release@v2
         with:
+          # v1.1.0-beta.1 is a prerelease: releases/latest (the update feed) skips it, so stable clients never get it.
+          prerelease: ${{ contains(github.ref, '-') }}
           body_path: notes.md
           files: release/*
