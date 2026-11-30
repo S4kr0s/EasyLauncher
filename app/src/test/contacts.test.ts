@@ -30,9 +30,10 @@ describe("network contacts", () => {
     expect([...hosts].filter((h) => !listed.has(h))).toEqual([]);
   });
 
-  it("the library hosts that Fabric and Quilt profiles name at run time are listed", () => {
+  it("the library hosts that loader profiles and Forge mirrors name at run time are listed", () => {
     const profiles = JSON.parse(readFileSync(join(__dirname, "fixtures", "loader-profile-hosts.json"), "utf8"));
-    const runtime = [...profiles.fabric, ...profiles.quilt].map((u: string) => new URL(u).host);
+    const runtime = [...profiles.fabric, ...profiles.quilt, ...profiles.forgeMirrors].map((u: string) => new URL(u).host);
+    expect(runtime).toContain("maven.creeperhost.net");
     expect(runtime).toContain("maven.quiltmc.org");
     const listed = new Set(CONTACTS.map((c) => c.host));
     expect(runtime.filter((h) => !listed.has(h))).toEqual([]);
@@ -42,7 +43,11 @@ describe("network contacts", () => {
     const conf = JSON.parse(readFileSync(join(root, "app", "src-tauri", "tauri.conf.json"), "utf8"));
     const mode = conf.bundle?.windows?.webviewInstallMode?.type ?? "downloadBootstrapper";
     const readme = readFileSync(join(root, "README.md"), "utf8");
-    if (["downloadBootstrapper", "embedBootstrapper"].includes(mode)) expect(readme.slice(readme.indexOf("## Privacy"))).toContain("`go.microsoft.com`");
+    if (["downloadBootstrapper", "embedBootstrapper"].includes(mode)) {
+      const privacy = readme.slice(readme.indexOf("## Privacy"));
+      expect(privacy).toContain("`go.microsoft.com`");
+      expect(privacy).toContain("`msedge.sf.dl.delivery.mp.microsoft.com`");
+    }
   });
 
   it("the updater endpoint's host is listed", () => {

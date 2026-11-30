@@ -15,27 +15,55 @@
   let showAdvanced = $state(false);
   let saveError = $state<string | null>(null);
 
-  onMount(async () => (settings = await api.getSettings()));
+  let loadError = $state<string | null>(null);
+
+  // An unreadable settings file still leaves the manual update check (it needs no settings).
+  onMount(async () => {
+    try {
+      settings = await api.getSettings();
+    } catch (e) {
+      loadError = t("settings.notLoaded", { error: String(e) });
+    }
+  });
+
+  // Every settings write runs after the one before it, and each save takes its snapshot when it runs,
+  // so a save never writes back a hub that a pending removal is deleting (or drops one being added).
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T,>(f: () => Promise<T>): Promise<T> => {
+    const run = queue.then(f, f);
+    queue = run.catch(() => {});
+    return run;
+  };
+
+  // After a hub change only the hub list is reloaded, so a switch flipped meanwhile keeps its new value.
+  async function reloadHubs() {
+    const fresh = await api.getSettings();
+    if (settings) settings.hubs = fresh.hubs;
+  }
 
   // A failed save shows the stored settings again, so a switch never looks off while the file says on.
-  async function save() {
-    if (!settings) return;
-    saveError = null;
-    try {
-      await api.saveSettings($state.snapshot(settings));
-    } catch (e) {
-      saveError = t("settings.notSaved", { error: String(e) });
-      settings = await api.getSettings().catch(() => settings);
-    }
+  function save() {
+    return serial(async () => {
+      if (!settings) return;
+      saveError = null;
+      try {
+        await api.saveSettings($state.snapshot(settings));
+      } catch (e) {
+        saveError = t("settings.notSaved", { error: String(e) });
+        settings = await api.getSettings().catch(() => settings);
+      }
+    });
   }
 
   async function addHub() {
     busy = true;
     error = null;
     try {
-      await api.addHub(hubInput);
-      hubInput = "";
-      settings = await api.getSettings();
+      await serial(async () => {
+        await api.addHub(hubInput);
+        hubInput = "";
+        await reloadHubs();
+      });
     } catch (e) {
       error = String(e);
     } finally {
@@ -43,9 +71,11 @@
     }
   }
 
-  async function removeHub(url: string) {
-    await api.removeHub(url);
-    settings = await api.getSettings();
+  function removeHub(url: string) {
+    return serial(async () => {
+      await api.removeHub(url);
+      await reloadHubs();
+    });
   }
 
   const name = (url: string) => hubs.find((h) => h.url === url)?.name ?? url;
@@ -96,6 +126,12 @@
             <span class="hint">{t("settings.msClientHint")}</span>
           </label>
         </div>
+      {/if}
+    {:else if loadError}
+      <p class="error" role="alert">{loadError}</p>
+      {#if updater}
+        <h3>{t("updates.title")}</h3>
+        <UpdatesSection {updater} busy={tasks.anyRunning} toggle={false} />
       {/if}
     {/if}
     <div class="row end"><button onclick={onClose}>{t("settings.done")}</button></div>

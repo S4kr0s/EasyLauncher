@@ -230,8 +230,8 @@ test("build-warnings: a new cargo, rustc or Tauri warning fails; main's do not",
     "npm warn deprecated whatwg-encoding@3.1.1",
     "(!) Some chunks are larger than 500 kB after minification. Consider:",
   ].join("\n");
-  assert.deepEqual(warnings(log), ["unused variable: `x`", "something odd", "Signing with an ad-hoc identity", "Some chunks are larger than 500 kB after minification. Consider:"]);
-  assert.deepEqual(unexpected(log, allowed("# main\nsomething odd\n")), ["unused variable: `x`", "Signing with an ad-hoc identity", "Some chunks are larger than 500 kB after minification. Consider:"]);
+  assert.deepEqual(warnings(log), ["unused variable: `x`", "something odd", "Signing with an ad-hoc identity", "deprecated whatwg-encoding@3.1.1", "Some chunks are larger than 500 kB after minification. Consider:"]);
+  assert.deepEqual(unexpected(log, allowed("# main\nsomething odd\n")), ["unused variable: `x`", "Signing with an ad-hoc identity", "deprecated whatwg-encoding@3.1.1", "Some chunks are larger than 500 kB after minification. Consider:"]);
   assert.deepEqual(unexpected("   Finished `release` profile\n", []), []);
 });
 
@@ -298,4 +298,13 @@ test("the e2e build's next version handles prereleases", async () => {
   assert.match(wf, /new=\$\(node \.\.\/scripts\/next-patch\.mjs "\$old"\)/);
   // The old inline split('.') made 1.0.NaN.1 from a prerelease.
   assert.doesNotMatch(wf, /split\('\.'\)/);
+});
+
+test("npm ci warnings count too", async () => {
+  const { warnings } = await import("../build-warnings.mjs");
+  const log = "added 300 packages in 4s\nnpm warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead\n";
+  assert.deepEqual(warnings(log), ["deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead"]);
+  const action = readFileSync(join(root, ".github", "actions", "build-app", "action.yml"), "utf8");
+  assert.match(action, /npm ci 2>&1 \| tee "\$RUNNER_TEMP\/npm-ci\.log"/);
+  assert.match(action, /build-warnings\.mjs "\$RUNNER_TEMP\/npm-ci\.log" "\$RUNNER_TEMP\/tauri-build\.log"/);
 });

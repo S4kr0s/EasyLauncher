@@ -88,19 +88,44 @@ fn reg_value(s: &str, name: &str) -> Option<String> {
 }
 
 /// An entry of `defaults read -g AppleICUNumberSymbols`: `    0 = ",";` (0 decimal, 1 grouping).
+/// Foundation writes characters outside ASCII as `\U202f` (a narrow no-break space).
 #[allow(dead_code)]
 fn icu_symbol(s: &str, key: u32) -> Option<String> {
     s.lines().find_map(|l| {
         let (k, v) = l.trim().split_once(" = ")?;
-        (k.trim().parse::<u32>().ok()? == key).then(|| v.trim_end_matches(';').trim_matches('"').to_string())
+        (k.trim().parse::<u32>().ok()? == key).then(|| unescape(v.trim_end_matches(';').trim_matches('"')))?
     })
 }
 
-/// "en_DE@rg=dezzzz\n" -> "en-DE".
+/// `\U202f` -> U+202F; anything else stays as it is. None for a broken escape.
+#[allow(dead_code)]
+fn unescape(v: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = v;
+    while let Some(i) = rest.find("\\U") {
+        out.push_str(&rest[..i]);
+        let hex = rest.get(i + 2..i + 6)?;
+        out.push(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?);
+        rest = &rest[i + 6..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+/// "en_DE\n" -> "en-DE"; the region override in "en_US@rg=dezzzz" wins: "en-DE".
 #[allow(dead_code)]
 fn apple_locale(s: &str) -> Option<String> {
-    let tag = s.trim().split('@').next()?.replace('_', "-");
-    valid(tag)
+    let (base, ext) = s.trim().split_once('@').unwrap_or((s.trim(), ""));
+    let mut parts: Vec<String> = base.split('_').map(str::to_string).collect();
+    let rg = ext.split(';').find_map(|kv| kv.strip_prefix("rg="));
+    if let Some(region) = rg.filter(|r| r.len() >= 2 && r.is_char_boundary(2) && r[..2].chars().all(|c| c.is_ascii_alphabetic())) {
+        let region = region[..2].to_ascii_uppercase();
+        match parts.last() {
+            Some(last) if parts.len() > 1 && last.len() == 2 && last.chars().all(|c| c.is_ascii_alphabetic()) => *parts.last_mut()? = region,
+            _ => parts.push(region),
+        }
+    }
+    valid(parts.join("-"))
 }
 
 /// The LocaleName line of `reg query`: "    LocaleName    REG_SZ    de-DE" -> "de-DE".
@@ -123,7 +148,9 @@ mod tests {
     #[test]
     fn reads_the_format_locale() {
         assert_eq!(apple_locale("en_DE\n").as_deref(), Some("en-DE"));
-        assert_eq!(apple_locale("en_US@rg=dezzzz\n").as_deref(), Some("en-US"));
+        assert_eq!(apple_locale("en_US@rg=dezzzz\n").as_deref(), Some("en-DE"));
+        assert_eq!(apple_locale("en@rg=gbzzzz").as_deref(), Some("en-GB"));
+        assert_eq!(apple_locale("zh_Hans_CN@rg=twzzzz").as_deref(), Some("zh-Hans-TW"));
         assert_eq!(apple_locale(""), None);
         let reg = "\r\nHKEY_CURRENT_USER\\Control Panel\\International\r\n    LocaleName    REG_SZ    de-DE\r\n\r\n";
         assert_eq!(reg_locale(reg).as_deref(), Some("de-DE"));
@@ -140,6 +167,9 @@ mod tests {
         let icu = "{\n    0 = \",\";\n    1 = \".\";\n    10 = \",\";\n}\n";
         assert_eq!(symbols(icu_symbol(icu, 0).unwrap(), icu_symbol(icu, 1).unwrap()), Some(NumberSymbols { decimal: ",".into(), group: ".".into() }));
         assert_eq!(icu_symbol(icu, 2), None);
+        let narrow = "{\n    0 = \",\";\n    1 = \"\\U202f\";\n}\n";
+        assert_eq!(symbols(icu_symbol(narrow, 0).unwrap(), icu_symbol(narrow, 1).unwrap()), Some(NumberSymbols { decimal: ",".into(), group: "\u{202f}".into() }));
+        assert_eq!(icu_symbol("    1 = \"\\U20\";", 1), None);
         assert_eq!(symbols("1".into(), ".".into()), None);
         assert_eq!(symbols(",".into(), ",".into()), None);
     }

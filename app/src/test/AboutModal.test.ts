@@ -5,6 +5,7 @@ vi.mock("../lib/api", () => ({ api: { openUrl: vi.fn() } }));
 
 import AboutModal from "../AboutModal.svelte";
 import { info } from "../lib/about";
+import { api } from "../lib/api";
 import { setLocale } from "../lib/i18n";
 
 beforeEach(() => {
@@ -17,6 +18,21 @@ describe("About", () => {
   it("shows the app's version", () => {
     render(AboutModal, { onClose: () => {} });
     expect(screen.getByText("Version 1.0.0")).toBeTruthy();
+  });
+
+  it("names the maker and opens the website, the source and the MIT license", async () => {
+    render(AboutModal, { onClose: () => {} });
+    expect(screen.getByText(/Made by Sakros/)).toBeTruthy();
+    const open = vi.mocked(api.openUrl);
+    open.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "sakros.de" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Source code on GitHub" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Released under the MIT license." }));
+    expect(open.mock.calls.map((c) => c[0])).toEqual([
+      "https://sakros.de",
+      "https://github.com/S4kr0s/EasyLauncher",
+      "https://github.com/S4kr0s/EasyLauncher/blob/main/LICENSE",
+    ]);
   });
 
   it("Show third-party licenses loads the bundled notices", { timeout: 20000 }, async () => {

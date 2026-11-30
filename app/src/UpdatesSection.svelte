@@ -8,7 +8,16 @@
     auto = $bindable(true),
     onAutoChange,
     busy = false,
-  }: { updater: Updater; auto?: boolean; onAutoChange?: () => void; /** A game or install runs: Install waits. */ busy?: boolean } = $props();
+    toggle = true,
+  }: {
+    updater: Updater;
+    auto?: boolean;
+    onAutoChange?: () => void;
+    /** A game or install runs: Install waits. */
+    busy?: boolean;
+    /** Shows the automatic-check switch (off when the settings could not be read, so it could not be saved). */
+    toggle?: boolean;
+  } = $props();
   const s = $derived(updater.state);
   const pct = $derived(s.kind === "downloading" && s.total ? Math.min(100, (s.done / s.total) * 100) : null);
 </script>
@@ -17,10 +26,12 @@
   {#if s.kind === "unavailable"}
     <p class="hint">{t("updates.unavailable")} {t("updates.current", { version: info.version })}</p>
   {:else}
-    <label class="row check">
-      <input type="checkbox" bind:checked={auto} onchange={() => onAutoChange?.()} />
-      <span>{t("updates.auto")}</span>
-    </label>
+    {#if toggle}
+      <label class="row check">
+        <input type="checkbox" bind:checked={auto} onchange={() => onAutoChange?.()} />
+        <span>{t("updates.auto")}</span>
+      </label>
+    {/if}
 
     {#if s.kind === "available"}
       <p class="ok">{t("updates.available", { version: s.version })}</p>

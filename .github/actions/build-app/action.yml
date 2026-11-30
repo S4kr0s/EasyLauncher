@@ -30,9 +30,11 @@ runs:
     - uses: Swatinem/rust-cache@v2
       with:
         key: ${{ inputs.features }}
-    - run: npm ci
+    - name: npm ci
       shell: bash
       working-directory: app
+      # The log feeds the warning check below: npm's own warnings (deprecated packages) count too.
+      run: npm ci 2>&1 | tee "$RUNNER_TEMP/npm-ci.log"
     - name: Tauri config overlay
       shell: bash
       run: node scripts/tauri-overlay.mjs ${{ inputs.overlay-args }} --out "$RUNNER_TEMP/${{ inputs.overlay-file }}" && cat "$RUNNER_TEMP/${{ inputs.overlay-file }}"
@@ -45,4 +47,4 @@ runs:
       run: npx tauri build ${{ inputs.tauri-args }} --config "$RUNNER_TEMP/${{ inputs.overlay-file }}" ${FEATURES:+--features "$FEATURES"} 2>&1 | tee "$RUNNER_TEMP/tauri-build.log"
     - name: No build warnings beyond main's
       shell: bash
-      run: node scripts/build-warnings.mjs "$RUNNER_TEMP/tauri-build.log"
+      run: node scripts/build-warnings.mjs "$RUNNER_TEMP/npm-ci.log" "$RUNNER_TEMP/tauri-build.log"

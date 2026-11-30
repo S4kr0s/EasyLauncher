@@ -8,6 +8,7 @@ vi.mock("../lib/api", () => ({
   api: {
     getSettings: vi.fn(async () => structuredClone(stored)),
     saveSettings: vi.fn(async (s: Settings) => void (stored = structuredClone(s))),
+    removeHub: vi.fn(async (url: string) => void (stored = { ...stored, hubs: stored.hubs.filter((h) => h !== url) })),
   },
 }));
 
@@ -54,6 +55,37 @@ describe("Settings › automatic update checks", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("read-only folder");
     await waitFor(() => expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true));
     expect(stored.autoUpdate).toBe(true);
+  });
+
+  it("unreadable settings still offer the manual update check", async () => {
+    vi.mocked(api.getSettings).mockRejectedValueOnce(new Error("settings.json: expected value"));
+    const d = deps();
+    render(SettingsModal, { hubs: [], updater: new Updater(d), onClose: () => {} });
+    expect((await screen.findByRole("alert")).textContent).toContain("expected value");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(d.check).toHaveBeenCalledOnce();
+  });
+
+  it("flipping the switch while a hub is being removed keeps both changes", async () => {
+    stored = { ...stored, hubs: ["https://a.example/hub.json"] };
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    render(SettingsModal, { hubs: [], updater: new Updater(deps()), onClose: () => {} });
+    await screen.findByRole("button", { name: "Remove hub" });
+    // The removal is on disk; the settings reload after it is still on its way.
+    vi.mocked(api.getSettings).mockImplementationOnce(async () => {
+      await gate;
+      return structuredClone(stored);
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove hub" }));
+    await fireEvent.click(screen.getByRole("checkbox"));
+    release();
+    await waitFor(() => expect(stored.hubs).toEqual([]));
+    await waitFor(() => expect(stored.autoUpdate).toBe(false));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stored).toMatchObject({ hubs: [], autoUpdate: false });
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
   });
 
   it("with it on, the launch checks quietly; unreadable settings do not check", async () => {

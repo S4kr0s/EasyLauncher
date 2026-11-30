@@ -17,6 +17,7 @@ export const CONTACTS: Contact[] = [
   { host: "maven.quiltmc.org", why: { en: "Quilt libraries", de: "Quilt-Bibliotheken" } },
   { host: "maven.minecraftforge.net", why: { en: "Forge loader", de: "Forge-Loader" } },
   { host: "files.minecraftforge.net", why: { en: "Forge versions", de: "Forge-Versionen" } },
+  { host: "maven.creeperhost.net", why: { en: "Forge libraries, when Forge's installer picks this mirror", de: "Forge-Bibliotheken, wenn der Forge-Installer diesen Spiegel wählt" } },
   { host: "maven.neoforged.net", why: { en: "NeoForge loader", de: "NeoForge-Loader" } },
   { host: "api.modrinth.com", why: { en: "mod files from Modrinth", de: "Mod-Dateien von Modrinth" } },
   { host: "www.curseforge.com", why: { en: "download pages, opened in your browser", de: "Download-Seiten, im Browser geöffnet" } },

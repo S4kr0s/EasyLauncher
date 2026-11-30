@@ -77,6 +77,7 @@ EasyLauncher has no account of its own, no server, no analytics and no ads. It c
 - `maven.quiltmc.org`: Quilt libraries
 - `maven.minecraftforge.net`: Forge loader
 - `files.minecraftforge.net`: Forge versions
+- `maven.creeperhost.net`: Forge libraries, when Forge's installer picks this mirror
 - `maven.neoforged.net`: NeoForge loader
 - `api.modrinth.com`: mod files from Modrinth
 - `www.curseforge.com`: download pages, opened in your browser
@@ -91,8 +92,9 @@ EasyLauncher has no account of its own, no server, no analytics and no ads. It c
 
 Microsoft sign-in tokens stay in the data folder on your computer.
 
-On Windows, the installer downloads Microsoft's WebView2 runtime from `go.microsoft.com` if your
-computer doesn't have it yet (Windows 10 and 11 usually do).
+On Windows, the installer downloads Microsoft's WebView2 runtime from `go.microsoft.com` (which
+hands the download to `msedge.sf.dl.delivery.mp.microsoft.com`) if your computer doesn't have it yet
+(Windows 10 and 11 usually do).
 
 ## License
 
