@@ -88,6 +88,12 @@ export function checkWorkflows(dir) {
       if ((secret || env === "release") && /ref_name/.test(String(job.if ?? ""))) problems.push(`${f}: job ${id} tests github.ref_name; use ${TAG_CONDITION}`);
       if ((secret || env === "release") && !tagOnly(job.if)) problems.push(`${f}: job ${id} must run only for v* tags (if: ${TAG_CONDITION})`);
       if (job.uses && job.secrets) problems.push(`${f}: job ${id} passes secrets to a reusable workflow`);
+      // Without an explicit `shell: bash` a run step has no pipefail, so `cmd | tee log` hides cmd's failure.
+      const shell = (step) => step.shell ?? job.defaults?.run?.shell ?? wf.defaults?.run?.shell;
+      for (const step of job.steps ?? []) {
+        if (typeof step.run === "string" && /(^|[^|])\|(?!\|)/.test(step.run.replace(/'[^']*'|"[^"]*"/g, "")) && shell(step) !== "bash")
+          problems.push(`${f}: job ${id} step "${step.name ?? step.run.split("\n")[0]}" pipes without shell: bash (no pipefail)`);
+      }
       // A tag such as v1.1.0-beta.1 must publish as a prerelease, or the update feed (releases/latest) offers it to everyone.
       for (const step of job.steps ?? []) {
         if (/^softprops\/action-gh-release@/.test(String(step.uses ?? "")) && strip(step.with?.prerelease) !== PRERELEASE)

@@ -44,6 +44,7 @@ jobs:
         working-directory: app
       - run: cargo test -p easylauncher-core -p ezl
       - name: No ezl or core build warnings beyond main's
+        shell: bash # pipefail: a failed build must not pass through tee
         run: |
           cargo build -p ezl 2>&1 | tee "$RUNNER_TEMP/ezl-build.log"
           node scripts/build-warnings.mjs "$RUNNER_TEMP/ezl-build.log"
@@ -175,7 +176,7 @@ jobs:
         run: |
           v=$(node -p "require('./app/package.json').version")
           node scripts/latest-json.mjs --version "$v" --artifacts dist --out release --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/v$v"
-          cat release/latest.json | head -c 2000
+          head -c 2000 release/latest.json
       - uses: actions/upload-artifact@v4
         with:
           name: release-preview
@@ -358,8 +359,7 @@ jobs:
           tag="${GITHUB_REF#refs/tags/}"
           node scripts/check-version.mjs --tag "$tag"
           node scripts/verify-minisign.mjs --pubkey app/src-tauri/updater.pub $(find dist \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
-          awk -v v="${tag#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
-          [ -s notes.md ] || { echo "CHANGELOG.md has no section for ${tag#v}" >&2; exit 1; }
+          node scripts/release-notes.mjs "${tag#v}" > notes.md
           node scripts/latest-json.mjs --version "${tag#v}" --artifacts dist --out release --notes-file notes.md \
             --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/$tag"
           cp "$(find dist -name '*.dmg' | head -1)" "release/EasyLauncher_${tag#v}_universal.dmg"

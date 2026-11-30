@@ -84,3 +84,10 @@ test("a release step must mark v*-* tags as prereleases", () => {
   assert.match(problems({ "a.yml": release("        with:\n          prerelease: false\n") }).join(), /prerelease/);
   assert.deepEqual(problems({ "a.yml": release("        with:\n          prerelease: ${{ contains(github.ref, '-') }}\n") }), []);
 });
+
+test("a piped run step needs shell: bash, so the pipe keeps the command's failure", () => {
+  const step = (extra) => `on: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo build 2>&1 | tee log\n${extra}`;
+  assert.match(problems({ "a.yml": step("") }).join(), /pipefail/);
+  assert.deepEqual(problems({ "a.yml": step("        shell: bash\n") }), []);
+  assert.deepEqual(problems({ "a.yml": `on: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a || b\n` }), []);
+});

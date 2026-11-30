@@ -9,6 +9,7 @@ import { check, VERSION_RE } from "../check-version.mjs";
 import { overlay, parse, ENDPOINT, NO_FEED } from "../tauri-overlay.mjs";
 import { build } from "../latest-json.mjs";
 import { verifyData } from "../verify-minisign.mjs";
+import { notes } from "../release-notes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -320,4 +321,13 @@ test("npm ci warnings count too", async () => {
   const action = readFileSync(join(root, ".github", "actions", "build-app", "action.yml"), "utf8");
   assert.match(action, /npm ci 2>&1 \| tee "\$RUNNER_TEMP\/npm-ci\.log"/);
   assert.match(action, /build-warnings\.mjs "\$RUNNER_TEMP\/npm-ci\.log" "\$RUNNER_TEMP\/tauri-build\.log"/);
+});
+
+test("release-notes: only the exact version's section", () => {
+  const log = "# Changelog\n\n## [1.0.1-beta.1]\n- beta dot\n\n## [1.0.1-beta-1] - 2026-12-01\n- beta dash\n\n## [1.0.0]\n- first\n";
+  assert.equal(notes(log, "1.0.1-beta.1"), "- beta dot");
+  assert.equal(notes(log, "1.0.1-beta-1"), "- beta dash");
+  assert.equal(notes(log, "1.0.0"), "- first");
+  assert.equal(notes(log, "1.0"), "");
+  assert.ok(notes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), check(root).version).length > 0);
 });
