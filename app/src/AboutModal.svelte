@@ -15,7 +15,9 @@
     showNotices = !showNotices;
     if (showNotices && notices === null && !noticesError) {
       try {
-        notices = (await import("../../THIRD_PARTY_NOTICES.md?raw")).default;
+        const text = (await import("../../THIRD_PARTY_NOTICES.md?raw")).default;
+        if (text.trim()) notices = text;
+        else noticesError = true;
       } catch {
         noticesError = true;
       }

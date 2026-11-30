@@ -12,7 +12,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 # The UI imports THIRD_PARTY_NOTICES.md, so the notices build needs the file to exist;
 # an empty one is enough (and --check then reports it as stale).
-[[ -e THIRD_PARTY_NOTICES.md ]] || : > THIRD_PARTY_NOTICES.md
+# If this run fails, the empty stand-in is removed again (the app build also refuses an empty file).
+placeholder=false
+[[ -e THIRD_PARTY_NOTICES.md ]] || { : > THIRD_PARTY_NOTICES.md; placeholder=true; }
+trap 'rm -rf "$tmp"; if $placeholder && [[ ! -s THIRD_PARTY_NOTICES.md ]]; then rm -f THIRD_PARTY_NOTICES.md; fi' EXIT
 
 cargo about generate --workspace --fail scripts/notices/about.hbs -o "$tmp/rust.md"
 (cd app && NOTICES_OUT="$tmp/npm.md" npx vite build --config vite.notices.config.ts --outDir "$tmp/dist" --emptyOutDir --logLevel error)
