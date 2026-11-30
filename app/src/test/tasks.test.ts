@@ -12,4 +12,11 @@ describe("tasks.anyRunning", () => {
     tasks.done("b", null, 0);
     expect(tasks.anyRunning).toBe(false);
   });
+
+  it("a play or update refused before it starts ends the task and frees Install", async () => {
+    await tasks.run("p", async () => Promise.reject("EasyLauncher is installing an update. Try again after it restarts."));
+    expect(tasks.get("p").running).toBe(false);
+    expect(tasks.get("p").error).toMatch(/installing an update/);
+    expect(tasks.anyRunning).toBe(false);
+  });
 });

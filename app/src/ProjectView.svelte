@@ -47,21 +47,11 @@
 
   async function play() {
     if (!hasAccount) return onAccount();
-    tasks.begin(project.id);
-    try {
-      await api.play(project.manifestUrl, project.id);
-    } catch (e) {
-      tasks.done(project.id, String(e));
-    }
+    await tasks.run(project.id, () => api.play(project.manifestUrl, project.id));
   }
 
   async function update() {
-    tasks.begin(project.id);
-    try {
-      await api.update(project.manifestUrl, project.id);
-    } catch {
-      /* reported via task-done */
-    }
+    await tasks.run(project.id, () => api.update(project.manifestUrl, project.id));
     await load();
     onChanged();
   }

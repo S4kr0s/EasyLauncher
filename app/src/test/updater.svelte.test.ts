@@ -109,7 +109,7 @@ describe("Updater", () => {
     expect(d.begin).toHaveBeenCalledTimes(2);
   });
 
-  it("Try again after a failed install asks the feed again and installs the replacement", async () => {
+  it("Try again after a failed install asks the feed again and only offers a different release", async () => {
     const withdrawn = fakeUpdate("1.0.1", [], "404 Not Found");
     const replacement = fakeUpdate("1.0.2");
     const d = deps({ check: vi.fn(async () => withdrawn) });
@@ -122,6 +122,10 @@ describe("Updater", () => {
     await u.retry();
     expect(d.check).toHaveBeenCalledTimes(2);
     expect(withdrawn.downloadAndInstall).toHaveBeenCalledOnce();
+    // 1.0.2 is new to the user: shown with its notes, installed only on their click.
+    expect(replacement.downloadAndInstall).not.toHaveBeenCalled();
+    expect(u.state).toEqual({ kind: "available", version: "1.0.2", notes: "Faster installs." });
+    await u.install();
     expect(replacement.downloadAndInstall).toHaveBeenCalledOnce();
     expect(u.state.kind).toBe("restarting");
 

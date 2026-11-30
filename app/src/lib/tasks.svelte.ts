@@ -60,6 +60,17 @@ class Tasks {
     t.done = t.total = 0;
   }
 
+  /** Starts play or update. The command's own error means it never started and no task-done follows,
+   * so the task ends here (e.g. refused while EasyLauncher installs an update). */
+  async run(id: string, call: () => Promise<unknown>) {
+    this.begin(id);
+    try {
+      await call();
+    } catch (e) {
+      this.done(id, String(e));
+    }
+  }
+
   handle(id: string, e: CoreEvent) {
     const t = this.get(id);
     this.#mark(id, true);

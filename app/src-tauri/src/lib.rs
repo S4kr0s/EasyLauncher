@@ -130,8 +130,9 @@ async fn update(app: AppHandle, s: State<'_, App>, manifest_url: String, id: Str
     let res = launcher.update(&manifest_url, &r).await;
     s.busy.finish(&id);
     let (error, needs_downloads) = res.err().map(outcome).unwrap_or_default();
-    let _ = app.emit("task-done", TaskDone { project: id, kind: "update".into(), error: error.clone(), exit_code: None, needs_downloads });
-    error.map_or(Ok(()), Err)
+    // The outcome travels in task-done; an Err from this command means it never started (no task-done follows).
+    let _ = app.emit("task-done", TaskDone { project: id, kind: "update".into(), error, exit_code: None, needs_downloads });
+    Ok(())
 }
 
 /// Updates and starts the game in the background; completion arrives as a

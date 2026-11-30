@@ -137,12 +137,14 @@ export class Updater {
     }
   }
 
-  /** "Try again": a failed install asks the feed again first, so a withdrawn or replaced release is not retried. */
+  /** "Try again": a failed install asks the feed again first, so a withdrawn release is not retried.
+   * The same version installs again; a different one is only offered, with its notes, for the user to confirm. */
   async retry() {
     if (this.state.kind !== "error") return;
-    const install = this.state.retry === "install";
+    const failed = this.state.retry === "install" ? this.#found?.version : undefined;
     await this.check();
-    if (install && (this.state as UpdaterState).kind === "available") await this.install();
+    const s = this.state as UpdaterState;
+    if (failed && s.kind === "available" && s.version === failed) await this.install();
   }
 
   /** Whether the start-up banner shows. */
