@@ -117,6 +117,8 @@ export class Updater {
   async restart() {
     if (this.state.kind !== "installed") return;
     const { version } = this.state;
+    // Leave the clickable state before the first await, so a second click is a no-op.
+    this.state = { kind: "restarting", version };
     try {
       await this.#deps.begin();
     } catch (e) {

@@ -170,6 +170,24 @@ describe("Updater", () => {
     expect(u.state.kind).toBe("restarting");
   });
 
+  it("a second Restart now click while the first is starting does nothing", async () => {
+    let release!: () => void;
+    const d = deps({ check: vi.fn(async () => fakeUpdate()), relaunch: vi.fn(async () => Promise.reject(new Error("no"))) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state.kind).toBe("installed");
+    (d.begin as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+    (d.relaunch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+    const first = u.restart();
+    expect(u.state.kind).toBe("restarting");
+    await u.restart();
+    release();
+    await first;
+    expect(d.begin).toHaveBeenCalledTimes(2);
+    expect(u.state.kind).toBe("restarting");
+  });
+
   it("Restart now waits while a game or install runs", async () => {
     const d = deps({ check: vi.fn(async () => fakeUpdate()), relaunch: vi.fn(async () => Promise.reject(new Error("no"))) });
     const u = new Updater(d);
