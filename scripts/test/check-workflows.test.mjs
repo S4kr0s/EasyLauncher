@@ -24,7 +24,6 @@ test("the repository's workflows pass", () => {
 
 test("a correct release job passes", () => {
   assert.deepEqual(problems({ "build.yml": job([`if: ${T}`, "environment: release", "env:", "  K: ${{ secrets.K }}"]) }), []);
-  assert.deepEqual(problems({ "build.yml": job([`if: \${{ ${T} && github.repository == 'S4kr0s/EasyLauncher' }}`, "environment: release"]) }), []);
 });
 
 test("secrets outside the release environment fail", () => {
@@ -53,7 +52,10 @@ test("a condition that also lets a branch through fails", () => {
   for (const c of [bypass, `!(${T})`, `always() && ${T}`, `contains(github.ref, 'v') && (${T} || true)`, "startsWith(github.ref, 'refs/tags/')", "startsWith(github.ref, 'refs/heads/v')"])
     assert.equal(tagOnly(c), false, c);
   assert.equal(tagOnly(`\${{ ${T} }}`), true);
-  assert.equal(tagOnly(`(${T}) && github.event_name == 'push'`), true);
+  // Exact: no extra terms, even ones that only narrow it.
+  assert.equal(tagOnly(`(${T}) && github.event_name == 'push'`), false);
+  assert.equal(tagOnly(`${T} && github.repository == 'S4kr0s/EasyLauncher'`), false);
+  assert.match(problems({ "build.yml": job([`if: \${{ ${T} && github.repository == 'S4kr0s/EasyLauncher' }}`, "environment: release"]) }).join(), /must run only for v\* tags/);
 });
 
 test("sample refs: only v* tags are allowed", () => {

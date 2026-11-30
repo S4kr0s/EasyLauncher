@@ -352,7 +352,17 @@ pub fn run() {
     // Release builds get `plugins.updater` (public key, endpoint) from the CI
     // config overlay; builds without it have no updater at all.
     let updater = context.config().plugins.0.contains_key("updater");
+    // One EasyLauncher at a time (registered first, as the plugin requires): the busy state that
+    // keeps an update from installing under a running game lives in this process, so a second
+    // launch only brings the first window forward.
     let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init());

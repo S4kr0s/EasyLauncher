@@ -43,6 +43,10 @@ jobs:
         run: npm test && npx svelte-check --threshold warning
         working-directory: app
       - run: cargo test -p easylauncher-core -p ezl
+      - name: No ezl or core build warnings beyond main's
+        run: |
+          cargo build -p ezl 2>&1 | tee "$RUNNER_TEMP/ezl-build.log"
+          node scripts/build-warnings.mjs "$RUNNER_TEMP/ezl-build.log"
       - name: ezl reports the workspace version
         run: |
           v=$(node -p "require('./app/package.json').version")

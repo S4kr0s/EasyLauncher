@@ -58,3 +58,10 @@ test("Install needs download-and-install, not only check", () => {
 test("pluginCalls reads named and renamed imports", () => {
   assert.deepEqual(pluginCalls(`import { relaunch as r, exit } from "@tauri-apps/plugin-process";`), [["plugin-process", "relaunch"], ["plugin-process", "exit"]]);
 });
+
+test("only one EasyLauncher runs: single-instance is the first plugin", () => {
+  // The busy state that keeps an update from installing under a running game is per process.
+  const lib = readFileSync(join(app, "src-tauri", "src", "lib.rs"), "utf8");
+  const plugins = [...lib.matchAll(/\.plugin\((tauri_plugin_[a-z_]+)::/g)].map((m) => m[1]);
+  assert.equal(plugins[0], "tauri_plugin_single_instance");
+});

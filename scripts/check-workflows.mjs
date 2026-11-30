@@ -16,33 +16,13 @@ const RELEASE_FILE = "build.yml";
 
 const strip = (s) => String(s ?? "").replace(/^\s*\$\{\{\s*/, "").replace(/\s*\}\}\s*$/, "").trim();
 
-/** Splits `a && b && c` at the top level (outside parentheses and quotes). */
-function conjuncts(expr) {
-  const out = [];
-  let depth = 0, quote = false, start = 0;
-  for (let i = 0; i < expr.length; i++) {
-    const c = expr[i];
-    if (c === "'") quote = !quote;
-    else if (!quote && c === "(") depth++;
-    else if (!quote && c === ")") depth--;
-    else if (!quote && depth === 0 && expr.startsWith("&&", i)) {
-      out.push(expr.slice(start, i).trim());
-      start = i + 2;
-      i++;
-    }
-  }
-  out.push(expr.slice(start).trim());
-  return out;
-}
-
-/** The job runs only for refs/tags/v*: a top-level `&&` with the exact tag check and no `||` or `!` anywhere. */
+/** The job runs only for refs/tags/v*: its condition is exactly the tag check, with no other terms. */
 export function tagOnly(cond) {
-  const e = strip(cond);
-  if (!e || /\|\||!(?!=)|always\(\)/.test(e)) return false;
-  return conjuncts(e).some((c) => c === TAG_CONDITION || c === `(${TAG_CONDITION})`);
+  const e = strip(cond)?.replace(/\s+/g, " ").trim();
+  return e === TAG_CONDITION || e === `(${TAG_CONDITION})`;
 }
 
-/** Evaluates the tag check for a sample ref (the other conjuncts are assumed true). */
+/** Evaluates the tag check for a sample ref. */
 export function allows(cond, ref) {
   return tagOnly(cond) && ref.startsWith("refs/tags/v");
 }

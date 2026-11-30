@@ -4141,7 +4141,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: tracing-core 0.1.36, tracing 0.1.44
+Used by: tracing-attributes 0.1.31, tracing-core 0.1.36, tracing 0.1.44
 
 ```
 Copyright (c) 2019 Tokio Contributors
@@ -5717,7 +5717,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: easylauncher 1.0.0, ezl 1.0.0, easylauncher-core 1.0.0, block2 0.6.2, brotli-decompressor 6.3.2, cesu8 1.1.0, chrono 0.4.45, dispatch2 0.3.1, dpi 0.1.2, fastnbt 2.6.3, minisign-verify 0.3.0, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, objc2 0.6.5, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-updater 2.14.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.61.2, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2
+Used by: easylauncher 1.0.0, ezl 1.0.0, easylauncher-core 1.0.0, block2 0.6.2, brotli-decompressor 6.3.2, cesu8 1.1.0, chrono 0.4.45, dispatch2 0.3.1, dpi 0.1.2, fastnbt 2.6.3, minisign-verify 0.3.0, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-osa-kit 0.3.2, objc2-quartz-core 0.3.2, objc2-web-kit 0.3.2, objc2 0.6.5, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-opener 2.7.3, tauri-plugin-process 2.4.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-updater 2.14.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.61.2, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2
 
 ```
 MIT License
