@@ -10,13 +10,16 @@ import { fileURLToPath } from "node:url";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "app");
 
-// The permission each imported function needs; an import missing here fails the test until it is added.
+// What each imported function needs: any one of the sets, each set in full. An import missing here
+// fails the test until it is added. check() hands back the update whose downloadAndInstall Install calls.
 const NEEDS = {
-  "plugin-updater": { check: ["updater:default", "updater:allow-check"] },
-  "plugin-process": { relaunch: ["process:allow-restart"], exit: ["process:allow-exit"] },
-  "plugin-dialog": { open: ["dialog:default", "dialog:allow-open"], save: ["dialog:default", "dialog:allow-save"] },
-  "plugin-opener": { openUrl: ["opener:default"], openPath: ["opener:default"], revealItemInDir: ["opener:default"] },
+  "plugin-updater": { check: [["updater:default"], ["updater:allow-check", "updater:allow-download-and-install"]] },
+  "plugin-process": { relaunch: [["process:allow-restart"]], exit: [["process:allow-exit"]] },
+  "plugin-dialog": { open: [["dialog:default"], ["dialog:allow-open"]], save: [["dialog:default"], ["dialog:allow-save"]] },
+  "plugin-opener": { openUrl: [["opener:default"]], openPath: [["opener:default"]], revealItemInDir: [["opener:default"]] },
 };
+
+export const allowed = (needs, permissions) => needs.some((set) => set.every((p) => permissions.includes(p)));
 
 function sources(dir) {
   return readdirSync(dir).flatMap((f) => {
@@ -41,8 +44,15 @@ test("the UI's Tauri plugin calls are allowed for the main window", () => {
   for (const [plugin, name] of calls) {
     const any = NEEDS[plugin]?.[name];
     assert.ok(any, `@tauri-apps/${plugin} ${name}: add the permission it needs to NEEDS`);
-    assert.ok(any.some((p) => cap.permissions.includes(p)), `@tauri-apps/${plugin} ${name} needs one of ${any.join(", ")}`);
+    assert.ok(allowed(any, cap.permissions), `@tauri-apps/${plugin} ${name} needs one of ${any.map((s) => s.join(" + ")).join(" or ")}`);
   }
+});
+
+test("Install needs download-and-install, not only check", () => {
+  const needs = NEEDS["plugin-updater"].check;
+  assert.equal(allowed(needs, ["updater:allow-check"]), false);
+  assert.equal(allowed(needs, ["updater:allow-check", "updater:allow-download-and-install"]), true);
+  assert.equal(allowed(needs, ["updater:default"]), true);
 });
 
 test("pluginCalls reads named and renamed imports", () => {

@@ -14,6 +14,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("About", () => {
+  it("shows the app's version", () => {
+    render(AboutModal, { onClose: () => {} });
+    expect(screen.getByText("Version 1.0.0")).toBeTruthy();
+  });
+
   it("Show third-party licenses loads the bundled notices", { timeout: 20000 }, async () => {
     render(AboutModal, { onClose: () => {} });
     expect(screen.queryByLabelText("Third-party licenses")).toBeNull();

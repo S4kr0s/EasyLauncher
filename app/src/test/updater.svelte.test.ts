@@ -28,7 +28,24 @@ describe("Updater", () => {
     await u.check(true);
     expect(u.state.kind).toBe("idle");
     await u.check();
-    expect(u.state).toMatchObject({ kind: "error", retry: "check", message: "Error: offline" });
+    expect(u.state).toMatchObject({ kind: "error", retry: "check", message: "Can't reach the update server. Check your internet and try again." });
+  });
+
+  it("offline, the plugin's request error becomes a plain message without the URL", async () => {
+    const err = "error sending request for url (https://github.com/S4kr0s/EasyLauncher/releases/latest/download/latest.json)";
+    const d = deps({ check: vi.fn(async () => Promise.reject(err)) });
+    const u = new Updater(d);
+    await u.check();
+    expect(u.state).toMatchObject({ kind: "error", message: "Can't reach the update server. Check your internet and try again." });
+    expect(JSON.stringify(u.state)).not.toMatch(/https?:/);
+    setLocale("de-DE");
+    await u.check();
+    expect(u.state).toMatchObject({ message: "Der Update-Server ist nicht erreichbar. Prüf deine Internetverbindung und versuch es noch mal." });
+    // Other errors (a refused signature) keep their text.
+    const sig = deps({ check: vi.fn(async () => Promise.reject(new Error("The signature verification failed"))) });
+    const v = new Updater(sig);
+    await v.check();
+    expect(v.state).toMatchObject({ message: "Error: The signature verification failed" });
   });
 
   it("a download that stalls times out, frees the app and offers a retry", async () => {

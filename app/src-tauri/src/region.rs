@@ -13,23 +13,77 @@ pub fn format_locale() -> Option<String> {
 }
 
 #[cfg(windows)]
-pub fn format_locale() -> Option<String> {
+fn international() -> Option<String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let out = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Control Panel\International", "/v", "LocaleName"])
+        .args(["query", r"HKCU\Control Panel\International"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(windows)]
+pub fn format_locale() -> Option<String> {
+    reg_locale(&international()?)
+}
+
+/// The user's own decimal and grouping symbols, which can differ from the format locale's
+/// (Windows "Additional settings", macOS Language & Region > Number format).
+#[cfg(windows)]
+pub fn number_symbols() -> Option<NumberSymbols> {
+    let out = international()?;
+    symbols(reg_value(&out, "sDecimal")?, reg_value(&out, "sThousand")?)
+}
+
+#[cfg(target_os = "macos")]
+pub fn number_symbols() -> Option<NumberSymbols> {
+    let out = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleICUNumberSymbols"]).output().ok()?;
     if !out.status.success() {
-        return None;
+        return None; // no override: the format locale's own symbols apply
     }
-    reg_locale(&String::from_utf8_lossy(&out.stdout))
+    let text = String::from_utf8_lossy(&out.stdout);
+    symbols(icu_symbol(&text, 0)?, icu_symbol(&text, 1)?)
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 pub fn format_locale() -> Option<String> {
     None
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn number_symbols() -> Option<NumberSymbols> {
+    None
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct NumberSymbols {
+    pub decimal: String,
+    pub group: String,
+}
+
+#[allow(dead_code)]
+fn symbols(decimal: String, group: String) -> Option<NumberSymbols> {
+    let ok = |s: &str| (1..=3).contains(&s.chars().count()) && !s.chars().any(|c| c.is_ascii_digit() || c.is_control());
+    (ok(&decimal) && ok(&group) && decimal != group).then_some(NumberSymbols { decimal, group })
+}
+
+/// A REG_SZ value of `reg query`: "    sDecimal    REG_SZ    ," -> ",". The value may be a space.
+#[allow(dead_code)]
+fn reg_value(s: &str, name: &str) -> Option<String> {
+    let line = s.lines().find(|l| l.split_whitespace().next() == Some(name))?;
+    let v = line.split_once("REG_SZ")?.1.trim_end_matches(['\r', '\n']);
+    Some(v.strip_prefix("    ").unwrap_or(v.trim_start()).to_string())
+}
+
+/// An entry of `defaults read -g AppleICUNumberSymbols`: `    0 = ",";` (0 decimal, 1 grouping).
+#[allow(dead_code)]
+fn icu_symbol(s: &str, key: u32) -> Option<String> {
+    s.lines().find_map(|l| {
+        let (k, v) = l.trim().split_once(" = ")?;
+        (k.trim().parse::<u32>().ok()? == key).then(|| v.trim_end_matches(';').trim_matches('"').to_string())
+    })
 }
 
 /// "en_DE@rg=dezzzz\n" -> "en-DE".
@@ -65,5 +119,18 @@ mod tests {
         assert_eq!(reg_locale(reg).as_deref(), Some("de-DE"));
         assert_eq!(reg_locale("ERROR: nothing"), None);
         assert_eq!(apple_locale("x y;z"), None);
+    }
+
+    #[test]
+    fn reads_the_number_symbols() {
+        let reg = "HKEY_CURRENT_USER\\Control Panel\\International\r\n    LocaleName    REG_SZ    en-US\r\n    sDecimal    REG_SZ    ,\r\n    sThousand    REG_SZ     \r\n";
+        let sym = symbols(reg_value(reg, "sDecimal").unwrap(), reg_value(reg, "sThousand").unwrap());
+        assert_eq!(sym, Some(NumberSymbols { decimal: ",".into(), group: " ".into() }));
+        assert_eq!(reg_locale(reg).as_deref(), Some("en-US"));
+        let icu = "{\n    0 = \",\";\n    1 = \".\";\n    10 = \",\";\n}\n";
+        assert_eq!(symbols(icu_symbol(icu, 0).unwrap(), icu_symbol(icu, 1).unwrap()), Some(NumberSymbols { decimal: ",".into(), group: ".".into() }));
+        assert_eq!(icu_symbol(icu, 2), None);
+        assert_eq!(symbols("1".into(), ".".into()), None);
+        assert_eq!(symbols(",".into(), ",".into()), None);
     }
 }

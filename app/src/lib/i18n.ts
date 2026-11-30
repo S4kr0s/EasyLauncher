@@ -127,6 +127,7 @@ const en = {
   "updates.installed": "Version {version} is installed. Quit and reopen EasyLauncher to use it.",
   "updates.restart": "Restart now",
   "updates.failed": "The update didn't work: {error}",
+  "updates.offline": "Can't reach the update server. Check your internet and try again.",
   "updates.retry": "Try again",
   "updates.unavailable": "Updates are not available in this build.",
   "updates.current": "You have version {version}.",
@@ -311,6 +312,7 @@ const de: Record<Key, Entry> = {
   "updates.installed": "Version {version} ist installiert. Beende EasyLauncher und öffne es neu, um sie zu nutzen.",
   "updates.restart": "Jetzt neu starten",
   "updates.failed": "Das Update hat nicht geklappt: {error}",
+  "updates.offline": "Der Update-Server ist nicht erreichbar. Prüf deine Internetverbindung und versuch es noch mal.",
   "updates.retry": "Erneut versuchen",
   "updates.unavailable": "Updates sind in diesem Build nicht verfügbar.",
   "updates.current": "Du hast Version {version}.",
@@ -384,11 +386,16 @@ const canonical = (tag: string | null | undefined) => {
   }
 };
 
+/** The user's own decimal and grouping symbols (system settings), when they override the format locale's. */
+export type NumberSymbols = { decimal: string; group: string };
+let own: NumberSymbols | null = null;
+
 /** Sets the system locale (a BCP 47 tag such as "de-DE" or "fr-FR"): `tag` picks the language,
  * `format` (the regional format, when it differs) formats numbers. */
-export function setLocale(tag: string, format?: string | null) {
+export function setLocale(tag: string, format?: string | null, symbols?: NumberSymbols | null) {
   const language = canonical(tag) ?? "en";
   locale = canonical(format) ?? language;
+  own = symbols ?? null;
   lang = language.toLowerCase().startsWith("de") ? "de" : "en";
   document.documentElement.lang = lang;
 }
@@ -410,7 +417,10 @@ export function t(key: Key, params: Params = {}): string {
 
 export function num(n: number, digits?: number): string {
   const opts = digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits };
-  return new Intl.NumberFormat(locale, opts).format(n);
+  const f = new Intl.NumberFormat(locale, opts);
+  if (!own) return f.format(n);
+  const o = own;
+  return f.formatToParts(n).map((p) => (p.type === "decimal" ? o.decimal : p.type === "group" ? o.group : p.value)).join("");
 }
 
 /** Megabytes from a megabyte setting, shown as gigabytes with one decimal. */

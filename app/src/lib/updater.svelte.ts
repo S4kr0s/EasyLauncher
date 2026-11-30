@@ -1,7 +1,11 @@
 // The app updater as a small state machine. The plugin calls are injected so
 // tests can drive every state without a Tauri shell.
 
-import { message } from "./i18n";
+import { message, t } from "./i18n";
+
+// The plugin's network errors name the URL and the HTTP library; offline, say so plainly.
+const OFFLINE = /error sending request|timed out|timeout|could not fetch a valid release json|dns error|connection (refused|reset|closed)|network|offline/i;
+export const updateError = (e: unknown) => (OFFLINE.test(String(e)) ? t("updates.offline") : message(String(e)));
 
 export type DownloadEvent =
   | { event: "Started"; data: { contentLength?: number } }
@@ -81,7 +85,7 @@ export class Updater {
       if (old && old !== u) await old.close?.().catch(() => {});
       this.state = u ? { kind: "available", version: u.version, notes: u.body?.trim() ?? "" } : { kind: "none" };
     } catch (e) {
-      this.state = quiet ? { kind: "idle" } : { kind: "error", message: message(String(e)), retry: "check" };
+      this.state = quiet ? { kind: "idle" } : { kind: "error", message: updateError(e), retry: "check" };
     }
   }
 
@@ -107,7 +111,7 @@ export class Updater {
       }, { timeout: DOWNLOAD_TIMEOUT_MS });
     } catch (e) {
       await this.#deps.end().catch(() => {});
-      this.state = { kind: "error", message: message(String(e)), retry: "install" };
+      this.state = { kind: "error", message: updateError(e), retry: "install" };
       return;
     }
     await this.#relaunch(u.version);

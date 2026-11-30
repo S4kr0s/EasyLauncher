@@ -127,7 +127,7 @@ describe("Settings › Updates", () => {
     render(UpdatesSection, { updater: new Updater(d) });
     await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     await tick();
-    expect(screen.getByText("The update didn't work: Error: offline")).toBeTruthy();
+    expect(screen.getByText("The update didn't work: Can't reach the update server. Check your internet and try again.")).toBeTruthy();
     (d.check as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await tick();

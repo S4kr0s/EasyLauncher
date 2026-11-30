@@ -43,6 +43,12 @@ jobs:
         run: npm test && npx svelte-check --threshold warning
         working-directory: app
       - run: cargo test -p easylauncher-core -p ezl
+      - name: ezl reports the workspace version
+        run: |
+          v=$(node -p "require('./app/package.json').version")
+          got=$(cargo run -q -p ezl -- --version)
+          echo "$got"
+          [ "$got" = "ezl $v" ] || { echo "ezl --version says '$got', expected 'ezl $v'" >&2; exit 1; }
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about@0.9.3

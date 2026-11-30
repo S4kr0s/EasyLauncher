@@ -314,6 +314,8 @@ struct AppInfo {
     locale: String,
     /// The regional format for numbers, which may differ from the language (English with German formats).
     format_locale: Option<String>,
+    /// The user's own decimal and grouping symbols, when they override the format locale's.
+    number_symbols: Option<region::NumberSymbols>,
 }
 
 /// The version comes from the Cargo workspace, the one place it is set.
@@ -323,6 +325,7 @@ fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()),
         format_locale: region::format_locale(),
+        number_symbols: region::number_symbols(),
     }
 }
 

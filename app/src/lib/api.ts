@@ -34,7 +34,12 @@ export type Details = {
   disabledOptional: string[];
 };
 export type Settings = { hubs: string[]; defaultMemoryMb: number; msClientId?: string | null; jvmArgs: string[]; autoUpdate: boolean };
-export type AppInfo = { version: string; locale: string; formatLocale?: string | null };
+export type AppInfo = {
+  version: string;
+  locale: string;
+  formatLocale?: string | null;
+  numberSymbols?: { decimal: string; group: string } | null;
+};
 export type UpdaterInfo = { available: boolean; closesApp: boolean };
 export type InstanceSettings = {
   memoryMb?: number | null;

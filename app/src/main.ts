@@ -10,7 +10,7 @@ const app = api
   .appInfo()
   .then((i) => {
     info.version = i.version;
-    setLocale(i.locale, i.formatLocale);
+    setLocale(i.locale, i.formatLocale, i.numberSymbols);
   })
   .catch(() => setLocale(navigator.language))
   .then(() => mount(App, { target: document.getElementById("app")! }));

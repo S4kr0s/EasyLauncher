@@ -104,6 +104,12 @@ describe("language and formatting", () => {
     expect(gb(4096)).toBe("4.0");
     setLocale("en-US", null);
     expect(gb(4096)).toBe("4.0");
+    // The user's own symbols (Windows Additional settings, macOS Number format) win over the format locale's.
+    setLocale("en-US", "en-US", { decimal: ",", group: "." });
+    expect(gb(4096)).toBe("4,0");
+    expect(num(1234567)).toBe("1.234.567");
+    setLocale("en-US", "en-US", null);
+    expect(num(1234.5, 1)).toBe("1,234.5");
   });
 
   it("numbers use the locale's separators", () => {
