@@ -26,6 +26,19 @@ class Tasks {
   // A plain Map on purpose: get() runs during rendering, where writing to
   // $state is not allowed. Each Task's own fields are reactive.
   #map = new Map<string, Task>();
+  /** Ids with a game or install in flight; written only from begin/handle/done (events, not rendering). */
+  #active = $state<string[]>([]);
+
+  /** True while any game or install runs (Settings › Updates disables Install then). */
+  get anyRunning() {
+    return this.#active.length > 0;
+  }
+
+  #mark(id: string, on: boolean) {
+    const has = this.#active.includes(id);
+    if (on && !has) this.#active = [...this.#active, id];
+    else if (!on && has) this.#active = this.#active.filter((x) => x !== id);
+  }
 
   get(id: string): Task {
     let t = this.#map.get(id);
@@ -38,6 +51,7 @@ class Tasks {
 
   begin(id: string) {
     const t = this.get(id);
+    this.#mark(id, true);
     t.running = true;
     t.error = null;
     t.exitCode = null;
@@ -48,6 +62,7 @@ class Tasks {
 
   handle(id: string, e: CoreEvent) {
     const t = this.get(id);
+    this.#mark(id, true);
     t.running = true;
     switch (e.kind) {
       case "stage":
@@ -74,6 +89,7 @@ class Tasks {
     t.needs = needs?.length ? needs : null;
     if (kind) t.resume = kind;
     if (t.needs) t.push(`== ${t_("task.needsDownloads", { n: t.needs.length })}`);
+    this.#mark(id, false);
     t.running = false;
     t.playing = false;
     t.stage = "";

@@ -3,7 +3,12 @@
   import { info } from "./lib/about";
   import type { Updater } from "./lib/updater.svelte";
 
-  let { updater, auto = $bindable(true), onAutoChange }: { updater: Updater; auto?: boolean; onAutoChange?: () => void } = $props();
+  let {
+    updater,
+    auto = $bindable(true),
+    onAutoChange,
+    busy = false,
+  }: { updater: Updater; auto?: boolean; onAutoChange?: () => void; /** A game or install runs: Install waits. */ busy?: boolean } = $props();
   const s = $derived(updater.state);
   const pct = $derived(s.kind === "downloading" && s.total ? Math.min(100, (s.done / s.total) * 100) : null);
 </script>
@@ -21,9 +26,10 @@
       <p class="ok">{t("updates.available", { version: s.version })}</p>
       {#if s.notes}<pre class="notes">{s.notes}</pre>{/if}
       <div class="row">
-        <button class="primary" onclick={() => updater.install()}>{updater.closesApp ? t("updates.installQuits") : t("updates.install")}</button>
+        <button class="primary" disabled={busy} onclick={() => !busy && updater.install()}>{updater.closesApp ? t("updates.installQuits") : t("updates.install")}</button>
         <button onclick={() => updater.check()}>{t("updates.check")}</button>
       </div>
+      {#if busy}<p class="hint">{t("updates.inUse")}</p>{/if}
     {:else if s.kind === "downloading"}
       <p>{pct === null ? t("updates.downloadingNoSize") : t("updates.downloading", { pct: `${num(Math.round(pct))} %` })}</p>
       <div class="bar"><div class="fill" style:width={`${pct ?? 30}%`}></div></div>

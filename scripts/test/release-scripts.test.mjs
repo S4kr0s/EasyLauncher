@@ -137,15 +137,23 @@ test("verify-minisign: a Tauri signature verifies; tampering and another key fai
 
 // ---- latest-json ----
 
-function artifacts({ mac = 1, win = 1, sig = true } = {}) {
+/** The fixture signature with "version:<v>" added to its trusted comment, as the Tauri CLI writes it.
+ * latest-json reads the comment only; the clients verify the signature over it. */
+function sigFor(v) {
+  const text = Buffer.from(readFileSync(fx("payload.bin.sig"), "utf8").trim(), "base64").toString("utf8");
+  const lines = text.split("\n").map((l) => (l.startsWith("trusted comment:") && v ? `${l}\tversion:${v}` : l));
+  return Buffer.from(lines.join("\n")).toString("base64");
+}
+
+function artifacts({ mac = 1, win = 1, sig = true, signed = "1.0.0", winSigned = signed } = {}) {
   const dir = tmp();
-  const put = (rel) => {
+  const put = (rel, v) => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     copyFileSync(fx("payload.bin"), join(dir, rel));
-    if (sig) copyFileSync(fx("payload.bin.sig"), join(dir, `${rel}.sig`));
+    if (sig) writeFileSync(join(dir, `${rel}.sig`), sigFor(v));
   };
-  for (let i = 0; i < mac; i++) put(`EasyLauncher-macos-latest/bundle/macos/EasyLauncher${i || ""}.app.tar.gz`);
-  for (let i = 0; i < win; i++) put(`EasyLauncher-windows-latest/bundle/nsis/EasyLauncher_1.0.0_x64${i ? i : ""}-setup.exe`);
+  for (let i = 0; i < mac; i++) put(`EasyLauncher-macos-latest/bundle/macos/EasyLauncher${i || ""}.app.tar.gz`, signed);
+  for (let i = 0; i < win; i++) put(`EasyLauncher-windows-latest/bundle/nsis/EasyLauncher_1.0.0_x64${i ? i : ""}-setup.exe`, winSigned);
   return dir;
 }
 
@@ -155,7 +163,7 @@ test("latest-json: three platforms, versioned names, signatures from the .sig fi
   assert.deepEqual(Object.keys(m.platforms).sort(), ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]);
   assert.equal(m.platforms["darwin-aarch64"].url, "https://github.com/S4kr0s/EasyLauncher/releases/download/v1.0.0/EasyLauncher_1.0.0_universal.app.tar.gz");
   assert.equal(m.platforms["windows-x86_64"].url, "https://github.com/S4kr0s/EasyLauncher/releases/download/v1.0.0/EasyLauncher_1.0.0_x64-setup.exe");
-  assert.equal(m.platforms["darwin-x86_64"].signature, readFileSync(fx("payload.bin.sig"), "utf8").trim());
+  assert.equal(m.platforms["darwin-x86_64"].signature, sigFor("1.0.0"));
   assert.equal(m.notes, "Notes");
   assert.equal(m.version, "1.0.0");
   for (const f of ["latest.json", "EasyLauncher_1.0.0_universal.app.tar.gz.sig", "EasyLauncher_1.0.0_x64-setup.exe"]) assert.ok(existsSync(join(out, f)), f);
@@ -169,4 +177,12 @@ test("latest-json: missing, doubled or unsigned artifacts fail", () => {
   assert.throws(() => build(args(artifacts({ sig: false }))), /has no \.sig/);
   assert.throws(() => build({ ...args(artifacts()), version: "latest" }), /bad --version/);
   assert.throws(() => build({ ...args(artifacts()), baseUrl: "" }), /--base-url/);
+});
+
+test("latest-json: an artifact signed for another version, or for none, fails", () => {
+  const args = (dir) => ({ version: "1.0.1", artifacts: dir, out: join(tmp(), "r"), baseUrl: "https://x/" });
+  assert.equal(build(args(artifacts({ signed: "1.0.1" }))).version, "1.0.1");
+  assert.equal(build(args(artifacts({ signed: "v1.0.1" }))).version, "1.0.1");
+  assert.throws(() => build(args(artifacts({ signed: "1.0.1", winSigned: "1.0.0" }))), /x64-setup\.exe is signed for 1\.0\.0, not 1\.0\.1/);
+  assert.throws(() => build(args(artifacts({ signed: null }))), /names no version/);
 });

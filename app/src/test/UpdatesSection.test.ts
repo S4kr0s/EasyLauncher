@@ -24,6 +24,21 @@ describe("Settings › Updates", () => {
     expect(d.check).not.toHaveBeenCalled();
   });
 
+  it("Install is disabled with a hint while a game or install runs", async () => {
+    const d = deps({ check: vi.fn(async () => fakeUpdate("1.0.1")) });
+    const u = new Updater(d);
+    await u.check();
+    const r = render(UpdatesSection, { updater: u, busy: true });
+    const install = screen.getByRole("button", { name: "Install and restart" }) as HTMLButtonElement;
+    expect(install.disabled).toBe(true);
+    expect(screen.getByText("Close the game and wait for installs to finish, then update.")).toBeTruthy();
+    await fireEvent.click(install);
+    expect(d.begin).not.toHaveBeenCalled();
+    await r.rerender({ updater: u, busy: false });
+    expect(install.disabled).toBe(false);
+    expect(screen.queryByText(/Close the game/)).toBeNull();
+  });
+
   it("while a version is offered, Check for updates finds a newer one", async () => {
     const d = deps({ check: vi.fn(async () => fakeUpdate("1.0.1")) });
     const u = new Updater(d);

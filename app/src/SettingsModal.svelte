@@ -5,6 +5,7 @@
   import UpdatesSection from "./UpdatesSection.svelte";
   import { t, gb } from "./lib/i18n";
   import type { Updater } from "./lib/updater.svelte";
+  import { tasks } from "./lib/tasks.svelte";
 
   let { hubs, updater, onClose }: { hubs: HubStatus[]; updater: Updater | null; onClose: () => void } = $props();
   let settings = $state<Settings | null>(null);
@@ -67,7 +68,7 @@
 
       {#if updater}
         <h3>{t("updates.title")}</h3>
-        <UpdatesSection {updater} bind:auto={settings.autoUpdate} onAutoChange={save} />
+        <UpdatesSection {updater} busy={tasks.anyRunning} bind:auto={settings.autoUpdate} onAutoChange={save} />
       {/if}
 
       <button class="ghost link" onclick={() => (showAdvanced = !showAdvanced)}>{showAdvanced ? t("settings.hideAdvanced") : t("settings.showAdvanced")}</button>

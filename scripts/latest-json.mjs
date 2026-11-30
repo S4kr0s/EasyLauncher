@@ -27,6 +27,13 @@ function signature(file) {
   return sig;
 }
 
+/** The version the Tauri CLI wrote into the signature's trusted comment ("version:1.0.1"), or null. */
+export function signedVersion(sig) {
+  const comment = Buffer.from(sig, "base64").toString("utf8").split("\n").find((l) => l.startsWith("trusted comment:")) ?? "";
+  const field = comment.slice("trusted comment:".length).trim().split("\t").find((f) => f.startsWith("version:"));
+  return field ? field.slice("version:".length).trim() : null;
+}
+
 const PLATFORMS = {
   mac: { match: (f) => f.endsWith(".app.tar.gz"), name: (v) => `EasyLauncher_${v}_universal.app.tar.gz`, keys: ["darwin-aarch64", "darwin-x86_64"] },
   windows: { match: (f) => /-setup\.exe$/.test(f), name: (v) => `EasyLauncher_${v}_x64-setup.exe`, keys: ["windows-x86_64"] },
@@ -45,6 +52,10 @@ export function build({ version, artifacts, out, baseUrl, notes = "", date = new
     if (found.length !== 1) throw new Error(`${p}: expected one updater artifact, found ${found.length}${found.length ? `: ${found.map((f) => basename(f)).join(", ")}` : ""}`);
     const src = found[0];
     const sig = signature(src);
+    // The app sets requireSignedVersion: an artifact signed for another version would be refused by every client.
+    const signed = signedVersion(sig);
+    if (signed === null) throw new Error(`${basename(src)}.sig names no version (rebuild with Tauri CLI 2.12 or newer)`);
+    if (signed.replace(/^v/, "") !== version.replace(/^v/, "")) throw new Error(`${basename(src)} is signed for ${signed}, not ${version}`);
     const name = spec.name(version);
     copyFileSync(src, join(out, name));
     copyFileSync(`${src}.sig`, join(out, `${name}.sig`));
