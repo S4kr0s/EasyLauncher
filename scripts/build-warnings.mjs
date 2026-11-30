@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when a packaged build log (tauri build: cargo, rustc and the Tauri bundler) has a warning
+// Fails when a packaged build log (tauri build: Vite, cargo, rustc and the Tauri bundler) has a warning
 // that main's build does not have. scripts/build-warnings-allowed.txt lists main's warnings.
 //   node scripts/build-warnings.mjs <build.log>
 import { readFileSync } from "node:fs";
@@ -13,7 +13,7 @@ export function warnings(text) {
   const found = new Set();
   for (const raw of text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split(/\r?\n/)) {
     const line = raw.trim();
-    const m = /^warning(?:\[[\w-]+\])?:\s*(.+)$/.exec(line) ?? /^Warn\s+(.+)$/.exec(line);
+    const m = /^warning(?:\[[\w-]+\])?:\s*(.+)$/.exec(line) ?? /^Warn\s+(.+)$/.exec(line) ?? /^\(!\)\s*(.+)$/.exec(line); // cargo/rustc, Tauri, Vite
     if (m && !/ generated \d+ warnings?\b/.test(m[1])) found.add(m[1].trim());
   }
   return [...found];

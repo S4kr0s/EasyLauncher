@@ -115,6 +115,11 @@ test("overlay: Windows signing stays off unless WINDOWS_SIGNING is exactly true"
 test("overlay: a sign command needs %1; the CLI parser rejects unknown options", () => {
   assert.throws(() => overlay({ signCommand: "stub-sign" }, {}), /needs %1/);
   assert.deepEqual(overlay({ signCommand: "node stub.mjs %1" }, {}).bundle.windows.signCommand, { cmd: "node", args: ["stub.mjs", "%1"] });
+  // A checkout path with spaces stays one argument when quoted.
+  assert.deepEqual(overlay({ signCommand: 'node "D:/work space/EasyLauncher/scripts/test/stub-sign.mjs" --fail %1' }, {}).bundle.windows.signCommand,
+    { cmd: "node", args: ["D:/work space/EasyLauncher/scripts/test/stub-sign.mjs", "--fail", "%1"] });
+  assert.deepEqual(overlay({ signCommand: "'C:/Program Files/signer.exe' -d a\"b c\" %1" }, {}).bundle.windows.signCommand,
+    { cmd: "C:/Program Files/signer.exe", args: ["-d", "ab c", "%1"] });
   assert.throws(() => parse(["--bogus"]), /unknown option/);
   assert.throws(() => parse(["--updater"]), /needs a value/);
 });
@@ -223,9 +228,10 @@ test("build-warnings: a new cargo, rustc or Tauri warning fails; main's do not",
     "     Warn Signing with an ad-hoc identity",
     "   Compiling easylauncher v1.0.0",
     "npm warn deprecated whatwg-encoding@3.1.1",
+    "(!) Some chunks are larger than 500 kB after minification. Consider:",
   ].join("\n");
-  assert.deepEqual(warnings(log), ["unused variable: `x`", "something odd", "Signing with an ad-hoc identity"]);
-  assert.deepEqual(unexpected(log, allowed("# main\nsomething odd\n")), ["unused variable: `x`", "Signing with an ad-hoc identity"]);
+  assert.deepEqual(warnings(log), ["unused variable: `x`", "something odd", "Signing with an ad-hoc identity", "Some chunks are larger than 500 kB after minification. Consider:"]);
+  assert.deepEqual(unexpected(log, allowed("# main\nsomething odd\n")), ["unused variable: `x`", "Signing with an ad-hoc identity", "Some chunks are larger than 500 kB after minification. Consider:"]);
   assert.deepEqual(unexpected("   Finished `release` profile\n", []), []);
 });
 

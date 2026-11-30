@@ -74,11 +74,25 @@ export function overlay(opts, env = process.env) {
   }
   if (signCommand) {
     // Object form, so Tauri passes the file path as one argument even with spaces.
-    const [cmd, ...args] = signCommand.trim().split(/\s+/);
+    const [cmd, ...args] = words(signCommand);
     if (!args.includes("%1")) throw new Error("the sign command needs %1 for the file");
     o.bundle = { ...o.bundle, windows: { signCommand: { cmd, args } } };
   }
   return o;
+}
+
+/** Splits a command line into words; "double" or 'single' quotes keep spaces (a checkout path with spaces). */
+export function words(line) {
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|([^\s"']+)/g;
+  let word = null, last = 0, m;
+  while ((m = re.exec(line))) {
+    if (word !== null && m.index > last) { out.push(word); word = null; }
+    word = (word ?? "") + (m[1] ?? m[2] ?? m[3]);
+    last = re.lastIndex;
+  }
+  if (word !== null) out.push(word);
+  return out;
 }
 
 export function parse(argv) {

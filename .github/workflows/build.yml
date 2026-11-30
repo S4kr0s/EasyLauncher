@@ -77,7 +77,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         # Quoted: the composite action passes overlay-args through bash word splitting.
-        run: echo "SIGN_ARGS=--sign-command 'node $(cygpath -m "$PWD")/scripts/test/stub-sign.mjs %1'" >> "$GITHUB_ENV"
+        run: echo "SIGN_ARGS=--sign-command 'node \"$(cygpath -m "$PWD")/scripts/test/stub-sign.mjs\" %1'" >> "$GITHUB_ENV"
       - uses: ./.github/actions/build-app
         with:
           tauri-args: ${{ matrix.args }}
@@ -128,7 +128,7 @@ jobs:
         shell: bash
         working-directory: app
         run: |
-          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/ci.key.pub" --endpoint https://127.0.0.1:9/latest.json --sign-command "node $(cygpath -m "$PWD/..")/scripts/test/stub-sign.mjs --fail %1" --out "$RUNNER_TEMP/fail.json"
+          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/ci.key.pub" --endpoint https://127.0.0.1:9/latest.json --sign-command "node \"$(cygpath -m "$PWD/..")/scripts/test/stub-sign.mjs\" --fail %1" --out "$RUNNER_TEMP/fail.json"
           if npx tauri build --bundles nsis --config "$RUNNER_TEMP/fail.json" > "$RUNNER_TEMP/fail.log" 2>&1; then
             echo "tauri build succeeded although signing failed" >&2; exit 1
           fi
