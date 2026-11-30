@@ -186,3 +186,23 @@ test("latest-json: an artifact signed for another version, or for none, fails", 
   assert.throws(() => build(args(artifacts({ signed: "1.0.1", winSigned: "1.0.0" }))), /x64-setup\.exe is signed for 1\.0\.0, not 1\.0\.1/);
   assert.throws(() => build(args(artifacts({ signed: null }))), /names no version/);
 });
+
+// ---- release-hosts ----
+
+test("release-hosts: every redirect host of a download must be a listed contact", async () => {
+  const { downloadHosts, unlisted, contactHosts } = await import("../release-hosts.mjs");
+  const hops = {
+    "https://github.com/o/r/releases/download/v1/a": { status: 302, location: "https://release-assets.githubusercontent.com/x?sig=1" },
+    "https://release-assets.githubusercontent.com/x?sig=1": { status: 200 },
+    "https://github.com/o/r/releases/download/v1/b": { status: 302, location: "https://objects.example.net/b" },
+    "https://objects.example.net/b": { status: 200 },
+  };
+  const fake = async (url) => {
+    const h = hops[url];
+    return { status: h.status, ok: h.status < 300, headers: { get: () => h.location ?? null } };
+  };
+  assert.deepEqual(await downloadHosts("https://github.com/o/r/releases/download/v1/a", fake), ["github.com", "release-assets.githubusercontent.com"]);
+  assert.deepEqual(await unlisted("https://github.com/o/r/releases/download/v1/a", fake), []);
+  assert.deepEqual(await unlisted("https://github.com/o/r/releases/download/v1/b", fake), ["objects.example.net"]);
+  assert.ok(contactHosts().has("release-assets.githubusercontent.com"));
+});

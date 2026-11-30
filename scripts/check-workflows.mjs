@@ -47,13 +47,37 @@ export function allows(cond, ref) {
   return tagOnly(cond) && ref.startsWith("refs/tags/v");
 }
 
+/** The bodies of every ${{ … }} in text. Like the Actions parser, a }} inside a '…' string
+ * (with '' as the escaped quote) does not end the expression; an unclosed one runs to the end. */
+export function expressions(text) {
+  const out = [];
+  let i = text.indexOf("${{");
+  while (i !== -1) {
+    let j = i + 3;
+    let quoted = false;
+    for (; j < text.length; j++) {
+      const c = text[j];
+      if (quoted) {
+        if (c === "'") {
+          if (text[j + 1] === "'") j++;
+          else quoted = false;
+        }
+      } else if (c === "'") quoted = true;
+      else if (c === "}" && text[j + 1] === "}") break;
+    }
+    out.push(text.slice(i + 3, j));
+    i = text.indexOf("${{", j + 2);
+  }
+  return out;
+}
+
 function usesSecrets(job) {
   // JSON text: whitespace inside an expression shows up as spaces or as \t \n \r escapes.
   const text = JSON.stringify(job);
   if (/\bsecrets: *inherit|"secrets":"inherit"/.test(text)) return true;
   // Any use of the secrets context inside ${{ }} counts (secrets.X, secrets['X'], toJson (secrets),
   // format('{0}', secrets) …), whatever the spacing or case; only secrets.GITHUB_TOKEN is allowed.
-  for (const [, raw] of text.matchAll(/\$\{\{(.*?)\}\}/g)) {
+  for (const raw of expressions(text)) {
     const expr = raw.replace(/\\[tnr]/g, " ").replace(/\bsecrets\s*\.\s*GITHUB_TOKEN\b/gi, "");
     if (/\bsecrets\b/i.test(expr)) return true;
   }

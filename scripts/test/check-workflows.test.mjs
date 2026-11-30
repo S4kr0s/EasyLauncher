@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkWorkflows, tagOnly, allows, TAG_CONDITION } from "../check-workflows.mjs";
+import { checkWorkflows, tagOnly, allows, expressions, TAG_CONDITION } from "../check-workflows.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const T = TAG_CONDITION;
@@ -30,10 +30,16 @@ test("a correct release job passes", () => {
 test("secrets outside the release environment fail", () => {
   assert.match(problems({ "build.yml": secretStep }).join(), /reads secrets outside the release environment/);
   assert.match(problems({ "build.yml": job([`if: ${T}`, "env:", "  K: ${{ secrets['K'] }}"]) }).join(), /outside the release/);
-  for (const e of ["toJSON(secrets)", "toJSON( secrets )", "toJSON(\tsecrets)", "toJson(secrets)", "TOJSON(secrets)", "toJson (secrets)", "toJson\t(secrets)", "secrets . K", "format('{0}', secrets)"])
+  for (const e of ["toJSON(secrets)", "toJSON( secrets )", "toJSON(\tsecrets)", "toJson(secrets)", "TOJSON(secrets)", "toJson (secrets)", "toJson\t(secrets)", "secrets . K", "format('{0}', secrets)", "format('}}', secrets.K)", "format('it''s }}', secrets.K)"])
     assert.match(problems({ "build.yml": job([`if: ${T}`, `steps2: \${{ ${e} }}`]) }).join(), /outside the release/, e);
   assert.deepEqual(problems({ "build.yml": job([`if: ${T}`, "env:", "  G: ${{ secrets . GITHUB_TOKEN }}"]) }), []);
   assert.match(problems({ "build.yml": `on: push\nenv:\n  K: \${{ secrets.K }}\njobs: {}\n` }).join(), /workflow-level env reads secrets/);
+});
+
+test("expressions end at }} outside quoted strings only", () => {
+  assert.deepEqual(expressions("a ${{ x }} b ${{ format('}}', y) }} c"), [" x ", " format('}}', y) "]);
+  assert.deepEqual(expressions("${{ 'it''s }}' }}"), [" 'it''s }}' "]);
+  assert.deepEqual(expressions("${{ open"), [" open"]);
 });
 
 test("the release environment without the tag condition fails", () => {

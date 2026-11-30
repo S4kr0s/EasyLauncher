@@ -376,14 +376,20 @@ export const dictionaries = { en, de } as Record<"en" | "de", Record<Key, Entry>
 let locale = "en";
 let lang: "en" | "de" = "en";
 
-/** Sets the system locale (a BCP 47 tag such as "de-DE" or "fr-FR"). */
-export function setLocale(tag: string) {
+const canonical = (tag: string | null | undefined) => {
   try {
-    locale = Intl.getCanonicalLocales(tag.replace(/_/g, "-"))[0] ?? "en";
+    return tag ? Intl.getCanonicalLocales(tag.replace(/_/g, "-"))[0] : undefined;
   } catch {
-    locale = "en";
+    return undefined;
   }
-  lang = locale.toLowerCase().startsWith("de") ? "de" : "en";
+};
+
+/** Sets the system locale (a BCP 47 tag such as "de-DE" or "fr-FR"): `tag` picks the language,
+ * `format` (the regional format, when it differs) formats numbers. */
+export function setLocale(tag: string, format?: string | null) {
+  const language = canonical(tag) ?? "en";
+  locale = canonical(format) ?? language;
+  lang = language.toLowerCase().startsWith("de") ? "de" : "en";
   document.documentElement.lang = lang;
 }
 export const currentLang = () => lang;

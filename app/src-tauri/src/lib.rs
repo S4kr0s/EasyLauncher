@@ -13,6 +13,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod busy;
+mod region;
 #[cfg(feature = "updater-e2e")]
 mod updater_e2e;
 
@@ -306,16 +307,23 @@ fn updater_info(s: State<'_, App>) -> UpdaterInfo {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: &'static str,
     /// BCP 47 tag of the system's first preferred language, e.g. "de-DE".
     locale: String,
+    /// The regional format for numbers, which may differ from the language (English with German formats).
+    format_locale: Option<String>,
 }
 
 /// The version comes from the Cargo workspace, the one place it is set.
 #[tauri::command]
 fn app_info() -> AppInfo {
-    AppInfo { version: env!("CARGO_PKG_VERSION"), locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()) }
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()),
+        format_locale: region::format_locale(),
+    }
 }
 
 /// Reserves the app for installing an update; fails while a game or install runs.

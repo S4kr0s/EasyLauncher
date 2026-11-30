@@ -35,6 +35,9 @@ jobs:
         run: node scripts/check-workflows.mjs
       - name: Script tests
         run: node --test 'scripts/test/*.test.mjs'
+      - name: Update download hosts are listed in Privacy
+        # Any public release asset takes the same redirect path as EasyLauncher's own.
+        run: node scripts/release-hosts.mjs https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_checksums.txt
       - name: UI tests
         run: npm test && npx svelte-check --threshold warning
         working-directory: app
@@ -110,7 +113,8 @@ jobs:
             got=$(powershell -NoProfile -Command "(Get-Item '$exe').VersionInfo.ProductVersion" | tr -d '\r')
           fi
           echo "built $got, workspace $v"
-          [[ "$got" == "$v"* ]]
+          # Exact: 1.0.0-beta.1 is not 1.0.0. Windows file versions may carry a fourth part (1.0.0.0).
+          [ "$got" = "$v" ] || { [ "$RUNNER_OS" = Windows ] && [ "$got" = "$v.0" ]; } || { echo "built $got, expected $v" >&2; exit 1; }
       - name: Windows sign command ran for the app and the installer
         if: runner.os == 'Windows'
         shell: bash

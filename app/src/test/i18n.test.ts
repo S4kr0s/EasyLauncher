@@ -93,6 +93,19 @@ describe("language and formatting", () => {
     expect(t("downloads.title", { n: 1 })).toBe("1 Datei zum Herunterladen");
   });
 
+  it("numbers follow the regional format when it differs from the language", () => {
+    setLocale("en-US", "de-DE");
+    expect(t("project.play")).toBe("Play");
+    expect(gb(4096)).toBe("4,0");
+    setLocale("de-DE", "en-US");
+    expect(t("project.play")).toBe("Spielen");
+    expect(gb(4096)).toBe("4.0");
+    setLocale("en-US", "not a locale!!");
+    expect(gb(4096)).toBe("4.0");
+    setLocale("en-US", null);
+    expect(gb(4096)).toBe("4.0");
+  });
+
   it("numbers use the locale's separators", () => {
     setLocale("de-DE");
     expect(gb(4096)).toBe("4,0");
