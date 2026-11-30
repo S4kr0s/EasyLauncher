@@ -213,3 +213,18 @@ test("the updater-e2e feature is never on by default", () => {
   assert.match(features, /^updater-e2e = \[\]$/m);
   assert.doesNotMatch(features.match(/^default\s*=.*$/m)?.[0] ?? "", /updater-e2e/);
 });
+
+test("build-warnings: a new cargo, rustc or Tauri warning fails; main's do not", async () => {
+  const { warnings, unexpected, allowed } = await import("../build-warnings.mjs");
+  const log = [
+    "\x1b[1m\x1b[33mwarning\x1b[0m\x1b[1m: unused variable: `x`\x1b[0m",
+    "warning[E0599]: something odd",
+    "warning: `easylauncher` (lib) generated 1 warning",
+    "     Warn Signing with an ad-hoc identity",
+    "   Compiling easylauncher v1.0.0",
+    "npm warn deprecated whatwg-encoding@3.1.1",
+  ].join("\n");
+  assert.deepEqual(warnings(log), ["unused variable: `x`", "something odd", "Signing with an ad-hoc identity"]);
+  assert.deepEqual(unexpected(log, allowed("# main\nsomething odd\n")), ["unused variable: `x`", "Signing with an ad-hoc identity"]);
+  assert.deepEqual(unexpected("   Finished `release` profile\n", []), []);
+});

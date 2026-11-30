@@ -41,4 +41,8 @@ runs:
       working-directory: app
       env:
         FEATURES: ${{ inputs.features }}
-      run: npx tauri build ${{ inputs.tauri-args }} --config "$RUNNER_TEMP/${{ inputs.overlay-file }}" ${FEATURES:+--features "$FEATURES"}
+      # The log feeds the warning check below (the shell runs with pipefail).
+      run: npx tauri build ${{ inputs.tauri-args }} --config "$RUNNER_TEMP/${{ inputs.overlay-file }}" ${FEATURES:+--features "$FEATURES"} 2>&1 | tee "$RUNNER_TEMP/tauri-build.log"
+    - name: No build warnings beyond main's
+      shell: bash
+      run: node scripts/build-warnings.mjs "$RUNNER_TEMP/tauri-build.log"

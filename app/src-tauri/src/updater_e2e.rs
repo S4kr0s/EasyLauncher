@@ -22,7 +22,10 @@ fn log(line: &str) {
 /// Applies `--e2e-env NAME=value` arguments (EASYLAUNCHER_HOME, EASYLAUNCHER_E2E_LOG) before anything reads them.
 pub fn env_from_args() {
     let args: Vec<String> = std::env::args().collect();
-    for pair in args.windows(2).filter(|w| w[0] == "--e2e-env") {
+    // black_box keeps the flag as bytes in the binary: scripts/e2e-hook.sh greps for it to tell an
+    // e2e build from a release build. A plain 9-byte comparison is folded into immediate compares.
+    let flag: &str = std::hint::black_box("--e2e-env");
+    for pair in args.windows(2).filter(|w| w[0] == flag) {
         if let Some((k, v)) = pair[1].split_once('=') {
             if k == "EASYLAUNCHER_HOME" || k == "EASYLAUNCHER_E2E_LOG" {
                 std::env::set_var(k, v);
