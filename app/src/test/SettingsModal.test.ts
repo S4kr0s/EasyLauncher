@@ -103,6 +103,29 @@ describe("Settings › automatic update checks", () => {
     expect(stored.autoUpdate).toBe(false);
   });
 
+  it("a switch flipped while a failed save re-reads the settings keeps its new value", async () => {
+    vi.mocked(api.saveSettings).mockRejectedValueOnce(new Error("disk full"));
+    render(SettingsModal, { hubs: [], updater: new Updater(deps()), onClose: () => {} });
+    const slider = (await screen.findByRole("slider")) as HTMLInputElement;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let reading = false;
+    vi.mocked(api.getSettings).mockImplementationOnce(async () => {
+      reading = true;
+      await gate;
+      return structuredClone(stored);
+    });
+    await fireEvent.input(slider, { target: { value: "8192" } });
+    await fireEvent.change(slider);
+    await waitFor(() => expect(reading).toBe(true)); // the recovery read is on its way
+    await fireEvent.click(screen.getByRole("checkbox"));
+    release();
+    await waitFor(() => expect(stored.autoUpdate).toBe(false));
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    expect(stored.autoUpdate).toBe(false);
+  });
+
   it("with it on, the launch checks quietly; unreadable settings do not check", async () => {
     const on = deps();
     await new Updater(on).startup(api.getSettings);

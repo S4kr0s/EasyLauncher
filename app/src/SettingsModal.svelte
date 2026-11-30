@@ -54,7 +54,11 @@
           await api.saveSettings($state.snapshot(settings));
         } catch (e) {
           saveError = t("settings.notSaved", { error: String(e) });
-          if (savesPending === 1) settings = await api.getSettings().catch(() => settings);
+          if (savesPending === 1) {
+            const stored = await api.getSettings().catch(() => null);
+            // A change made during the read is queued behind this save and writes the newer values.
+            if (stored && savesPending === 1) settings = stored;
+          }
         }
       } finally {
         savesPending--;
