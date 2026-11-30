@@ -18,6 +18,7 @@ export function warnings(text) {
       /^Warn\s+(.+)$/.exec(line) ?? // Tauri
       /^\(!\)\s*(.+)$/.exec(line) ?? // Vite
       /^npm warn\s+(.+)$/i.exec(line) ?? // npm ci ("npm warn deprecated ...")
+      /^\(node:\d+\)\s+(?:\[[\w-]+\]\s+)?(\w*Warning:\s*.+)$/.exec(line) ?? // Node ("(node:123) [DEP0040] DeprecationWarning: ..."), pid dropped
       /^(warning \d+:\s*.+)$/.exec(line); // makensis ("warning 6000: unknown variable/constant ..."), kept with its number
     if (m && !/ generated \d+ warnings?\b/.test(m[1])) found.add(m[1].trim());
   }

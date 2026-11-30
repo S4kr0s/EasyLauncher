@@ -28,6 +28,8 @@ export const CONTACTS: Contact[] = [
   { host: "user.auth.xboxlive.com", why: { en: "Xbox sign-in for Minecraft", de: "Xbox-Anmeldung für Minecraft" } },
   { host: "xsts.auth.xboxlive.com", why: { en: "Xbox sign-in for Minecraft", de: "Xbox-Anmeldung für Minecraft" } },
   { host: "api.minecraftservices.com", why: { en: "your Minecraft profile", de: "dein Minecraft-Profil" } },
+  { host: "go.microsoft.com", why: { en: "Windows installer: the WebView2 runtime, only when it is missing", de: "Windows-Installer: die WebView2-Laufzeit, nur wenn sie fehlt" } },
+  { host: "msedge.sf.dl.delivery.mp.microsoft.com", why: { en: "Windows installer: the WebView2 download", de: "Windows-Installer: der WebView2-Download" } },
   { host: "github.com", why: { en: "update checks", de: "Update-Prüfung" } },
   { host: "release-assets.githubusercontent.com", why: { en: "update downloads", de: "Update-Downloads" } },
 ];

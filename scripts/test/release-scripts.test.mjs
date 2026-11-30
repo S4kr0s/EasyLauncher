@@ -331,3 +331,9 @@ test("release-notes: only the exact version's section", () => {
   assert.equal(notes(log, "1.0"), "");
   assert.ok(notes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), check(root).version).length > 0);
 });
+
+test("Node's own warnings count too, whatever the process id", async () => {
+  const { warnings } = await import("../build-warnings.mjs");
+  const log = "(node:123) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.\n(node:456) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.\n(node:7) ExperimentalWarning: VM modules are experimental\n";
+  assert.deepEqual(warnings(log), ["DeprecationWarning: The `punycode` module is deprecated.", "ExperimentalWarning: VM modules are experimental"]);
+});

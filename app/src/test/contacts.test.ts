@@ -40,7 +40,7 @@ describe("network contacts", () => {
     expect(runtime.filter((h) => !listed.has(h))).toEqual([]);
   });
 
-  it("README names the WebView2 download of the Windows installer", () => {
+  it("README and About name the WebView2 download of the Windows installer", () => {
     const conf = JSON.parse(readFileSync(join(root, "app", "src-tauri", "tauri.conf.json"), "utf8"));
     const mode = conf.bundle?.windows?.webviewInstallMode?.type ?? "downloadBootstrapper";
     const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -48,6 +48,9 @@ describe("network contacts", () => {
       const privacy = readme.slice(readme.indexOf("## Privacy"));
       expect(privacy).toContain("`go.microsoft.com`");
       expect(privacy).toContain("`msedge.sf.dl.delivery.mp.microsoft.com`");
+      const listed = CONTACTS.map((c) => c.host);
+      expect(listed).toContain("go.microsoft.com");
+      expect(listed).toContain("msedge.sf.dl.delivery.mp.microsoft.com");
     }
   });
 
