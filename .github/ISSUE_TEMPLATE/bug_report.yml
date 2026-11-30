@@ -1,0 +1,40 @@
+name: Bug report
+description: Something doesn't work in EasyLauncher.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.2 (Apple silicon) / Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: EasyLauncher version
+      description: Shown in About (the i button at the bottom left) and in Settings → Updates.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game and pack
+      description: The game, its version and loader, and the project or hub link if you can share it.
+      placeholder: Minecraft 1.21.1, Fabric 0.16.10, "Our Server" pack
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: From the project's Log tab, the part around the error.
+      render: text

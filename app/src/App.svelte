@@ -5,7 +5,11 @@
   import ProjectView from "./ProjectView.svelte";
   import AccountsModal from "./AccountsModal.svelte";
   import SettingsModal from "./SettingsModal.svelte";
+  import AboutModal from "./AboutModal.svelte";
   import Icon from "./Icon.svelte";
+  import { t, stage } from "./lib/i18n";
+  import { createUpdater } from "./lib/shell";
+  import type { Updater } from "./lib/updater.svelte";
 
   let overview = $state<Overview | null>(null);
   let selected = $state<string | null>(null);
@@ -13,6 +17,8 @@
   let accounts = $state<Account[]>([]);
   let showAccounts = $state(false);
   let showSettings = $state(false);
+  let showAbout = $state(false);
+  let updater = $state<Updater | null>(null);
   let hubInput = $state("");
   let hubError = $state<string | null>(null);
   let addingHub = $state(false);
@@ -49,16 +55,21 @@
     }
   }
 
+  const tr = t;
   function status(p: Project, t: Task) {
-    if (t.running) return { text: t.stage || "Working…", tone: "busy" };
-    if (!p.installedVersion) return { text: "Not installed", tone: "muted" };
-    if (p.latestVersion && p.latestVersion !== p.installedVersion) return { text: "Update available", tone: "warn" };
-    return { text: "Ready", tone: "ok" };
+    if (t.running) return { text: t.stage ? stage(t.stage) : tr("status.working"), tone: "busy" };
+    if (!p.installedVersion) return { text: tr("status.notInstalled"), tone: "muted" };
+    if (p.latestVersion && p.latestVersion !== p.installedVersion) return { text: tr("status.updateAvailable"), tone: "warn" };
+    return { text: tr("status.ready"), tone: "ok" };
   }
 
   onMount(() => {
     refresh();
     refreshAccounts();
+    createUpdater().then(async (u) => {
+      updater = u;
+      await u.startup(api.getSettings);
+    });
     const un1 = onTask((id, e) => tasks.handle(id, e));
     const un2 = onTaskDone((d) => {
       tasks.done(d.project, d.error, d.exitCode, d.needsDownloads, d.kind);
@@ -94,38 +105,48 @@
         </button>
       {/each}
       {#if overview && overview.projects.length === 0 && overview.hubs.length > 0}
-        <p class="hint pad">No projects in your hubs yet.</p>
+        <p class="hint pad">{t("app.noProjects")}</p>
       {/if}
     </nav>
 
     {#each overview?.hubs.filter((h) => h.error) ?? [] as h}
-      <p class="hint pad error" title={h.error}>Can't reach a hub. Check your internet.</p>
+      <p class="hint pad error" title={h.error}>{t("app.hubUnreachable")}</p>
     {/each}
 
     <div class="foot">
       <button class="ghost account" onclick={() => (showAccounts = true)}>
         <Icon name="user" size={16} />
-        <span>{active ? active.name : "Add account"}</span>
+        <span>{active ? active.name : t("app.addAccount")}</span>
       </button>
-      <button class="ghost" title="Settings" aria-label="Settings" onclick={() => (showSettings = true)}>
+      <button class="ghost" title={t("app.about")} aria-label={t("app.about")} onclick={() => (showAbout = true)}>
+        <Icon name="info" size={16} />
+      </button>
+      <button class="ghost" title={t("app.settings")} aria-label={t("app.settings")} onclick={() => (showSettings = true)}>
         <Icon name="gear" size={16} />
       </button>
     </div>
   </aside>
 
   <main>
+    {#if updater?.banner && updater.state.kind === "available"}
+      <div class="banner" role="status">
+        <span>{t("updates.banner", { version: updater.state.version })}</span>
+        <button class="ghost" onclick={() => updater && (updater.dismissed = true)}>{t("updates.later")}</button>
+        <button class="primary" onclick={() => { if (updater) updater.dismissed = true; showSettings = true; }}>{t("updates.view")}</button>
+      </div>
+    {/if}
     {#if loadError}
       <div class="center"><p class="error">{loadError}</p></div>
     {:else if !overview}
-      <div class="center"><p class="hint">Loading…</p></div>
+      <div class="center"><p class="hint">{t("app.loading")}</p></div>
     {:else if overview.hubs.length === 0 && overview.projects.length === 0}
       <div class="center welcome">
         <div class="logo big"><Icon name="cube" size={34} /></div>
-        <h1>Welcome!</h1>
-        <p class="hint">Paste the link your friend sent you. It adds their projects here.</p>
+        <h1>{t("app.welcome")}</h1>
+        <p class="hint">{t("app.welcomeHint")}</p>
         <form class="row" onsubmit={(e) => { e.preventDefault(); addHub(); }}>
           <input placeholder="https://…/hub.json" bind:value={hubInput} style="width: 340px" />
-          <button class="primary" disabled={!hubInput || addingHub}>{addingHub ? "Adding…" : "Add"}</button>
+          <button class="primary" disabled={!hubInput || addingHub}>{addingHub ? t("app.adding") : t("app.add")}</button>
         </form>
         {#if hubError}<p class="error">{hubError}</p>{/if}
       </div>
@@ -141,7 +162,11 @@
   <AccountsModal onClose={() => { showAccounts = false; refreshAccounts(); }} />
 {/if}
 {#if showSettings}
-  <SettingsModal hubs={overview?.hubs ?? []} onClose={() => { showSettings = false; refresh(); }} />
+  <SettingsModal hubs={overview?.hubs ?? []} {updater} onClose={() => { showSettings = false; refresh(); }} />
+{/if}
+
+{#if showAbout}
+  <AboutModal onClose={() => (showAbout = false)} />
 {/if}
 
 <style>
@@ -176,7 +201,13 @@
   .foot :global(svg) { color: var(--ink-secondary); }
   .account { flex: 1; display: flex; align-items: center; gap: 8px; text-align: left; overflow: hidden; }
   .account span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  main { min-width: 0; min-height: 0; overflow: hidden; }
+  main { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  main > :global(:last-child) { flex: 1; min-height: 0; }
+  .banner {
+    display: flex; gap: 8px; align-items: center; margin: var(--space-2) var(--space-2) 0; padding: 8px 10px 8px 14px;
+    background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-md);
+  }
+  .banner span { flex: 1; }
   .center { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: 24px; }
   .welcome h1 { margin: 0; font: var(--text-window-title); font-variant-numeric: tabular-nums; }
 </style>

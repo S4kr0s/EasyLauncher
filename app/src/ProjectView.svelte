@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api, mb, type Details, type InstanceSettings, type Project } from "./lib/api";
+  import { api, type Details, type InstanceSettings, type Project } from "./lib/api";
+  import { t, gb, size, stage } from "./lib/i18n";
   import { tasks } from "./lib/tasks.svelte";
   import Icon from "./Icon.svelte";
   import DownloadsModal from "./DownloadsModal.svelte";
@@ -46,21 +47,11 @@
 
   async function play() {
     if (!hasAccount) return onAccount();
-    tasks.begin(project.id);
-    try {
-      await api.play(project.manifestUrl, project.id);
-    } catch (e) {
-      tasks.done(project.id, String(e));
-    }
+    await tasks.run(project.id, () => api.play(project.manifestUrl, project.id));
   }
 
   async function update() {
-    tasks.begin(project.id);
-    try {
-      await api.update(project.manifestUrl, project.id);
-    } catch {
-      /* reported via task-done */
-    }
+    await tasks.run(project.id, () => api.update(project.manifestUrl, project.id));
     await load();
     onChanged();
   }
@@ -73,7 +64,7 @@
   }
 
   async function pickJava() {
-    const p = await open({ multiple: false, directory: false, title: "Choose a java executable" });
+    const p = await open({ multiple: false, directory: false, title: t("project.chooseJava") });
     if (typeof p === "string" && inst) {
       inst.javaPath = p;
       saveInst();
@@ -99,7 +90,8 @@
   });
 
   const loaderName: Record<string, string> = { vanilla: "Vanilla", fabric: "Fabric", quilt: "Quilt", forge: "Forge", neoforge: "NeoForge" };
-  const memGb = $derived(((inst?.memoryMb ?? mc?.memoryMb ?? 4096) / 1024).toFixed(1));
+  const memGb = $derived(gb(inst?.memoryMb ?? mc?.memoryMb ?? 4096));
+  const mcVersion = (v: string) => (v === "latest-release" ? t("project.latestRelease") : v === "latest-snapshot" ? t("project.latestSnapshot") : v);
 </script>
 
 {#if task.needs}
@@ -113,10 +105,10 @@
       <h1>{project.name}</h1>
       <div class="sub">
         {#if mc}
-          <span>Minecraft {mc.version.startsWith("latest") ? `${mc.version.replace("latest-", "latest ")}` : mc.version}</span>
+          <span>{t("project.minecraft", { version: mcVersion(mc.version) })}</span>
           <span>·</span><span>{loaderName[mc.loader.type] ?? mc.loader.type}{mc.loader.version ? ` ${mc.loader.version}` : ""}</span>
         {/if}
-        {#if details}<span>·</span><span>Pack {details.pack.version}</span>{/if}
+        {#if details}<span>·</span><span>{t("project.pack", { version: details.pack.version })}</span>{/if}
       </div>
       {#if project.description}<p class="desc">{project.description}</p>{/if}
     </div>
@@ -125,38 +117,38 @@
   <section class="action">
     {#if task.running}
       <div class="progress">
-        <div class="stage">{task.stage}</div>
+        <div class="stage">{stage(task.stage)}</div>
         <div class="bar"><div class="fill" class:indet={pct === null && !task.playing} style:width={pct === null ? (task.playing ? "100%" : "30%") : `${pct}%`}></div></div>
-        {#if task.total > 0}<div class="hint">{mb(task.done)} of {mb(task.total)}</div>{/if}
+        {#if task.total > 0}<div class="hint">{t("project.sizeOf", { done: size(task.done), total: size(task.total) })}</div>{/if}
       </div>
-      <button class="primary big" disabled>{task.playing ? "Playing" : "Working…"}</button>
+      <button class="primary big" disabled>{task.playing ? t("project.playing") : t("project.working")}</button>
     {:else}
       <div class="progress">
         {#if task.error}
           <div class="error msg">{task.error}</div>
         {:else if detailsError}
-          <div class="error msg">Can't reach this project right now. {installed ? "You can still play the installed version." : ""}</div>
+          <div class="error msg">{installed ? t("project.unreachableInstalled") : t("project.unreachable")}</div>
         {:else if !installed}
-          <div class="hint">{details ? `Download about ${mb(details.downloadBytes)} the first time.` : "Checking…"}</div>
+          <div class="hint">{details ? t("project.firstDownload", { size: size(details.downloadBytes) }) : t("project.checking")}</div>
         {:else if needsUpdate}
-          <div class="warn msg">Update ready: {details?.changes} file{details?.changes === 1 ? "" : "s"} change. Your settings, keybinds and maps stay.</div>
+          <div class="warn msg">{t("project.updateReady", { n: details?.changes ?? 0 })}</div>
         {:else}
-          <div class="ok msg"><Icon name="check" size={15} /> Up to date</div>
+          <div class="ok msg"><Icon name="check" size={15} /> {t("project.upToDate")}</div>
         {/if}
         {#if details && details.kept.length > 0 && !task.error}
-          <div class="hint">Keeping your own changes to {details.kept.length} config file{details.kept.length === 1 ? "" : "s"}.</div>
+          <div class="hint">{t("project.keeping", { n: details.kept.length })}</div>
         {/if}
       </div>
-      {#if installed && needsUpdate}<button onclick={update}>Update only</button>{/if}
+      {#if installed && needsUpdate}<button onclick={update}>{t("project.updateOnly")}</button>{/if}
       <button class="primary big" onclick={play}>
         <Icon name="play" size={18} />
-        {!hasAccount ? "Add account to play" : !installed ? "Install & Play" : needsUpdate ? "Update & Play" : "Play"}
+        {!hasAccount ? t("project.addAccountToPlay") : !installed ? t("project.installPlay") : needsUpdate ? t("project.updatePlay") : t("project.play")}
       </button>
     {/if}
   </section>
 
   <div class="tabs">
-    {#each [["overview", "Overview"], ["mods", `Mods${mods.length ? ` (${mods.length})` : ""}`], ["options", "Options"], ["log", "Log"]] as [k, label]}
+    {#each [["overview", t("tab.overview")], ["mods", mods.length ? t("tab.modsCount", { n: mods.length }) : t("tab.mods")], ["options", t("tab.options")], ["log", t("tab.log")]] as [k, label]}
       <button class="tab" class:on={tab === k} onclick={() => (tab = k as typeof tab)}>{label}</button>
     {/each}
   </div>
@@ -164,22 +156,22 @@
   <div class="body">
     {#if tab === "overview"}
       {#if details?.pack.servers.length}
-        <h3>Servers</h3>
+        <h3>{t("project.servers")}</h3>
         {#each details.pack.servers as s}
           <div class="card row"><Icon name="server" size={16} /><b>{s.name}</b><span class="hint">{s.address}</span></div>
         {/each}
-        <p class="hint">Added to your server list. {inst?.autoJoin ? "Play joins the first one directly." : ""}</p>
+        <p class="hint">{t("project.serversAdded")} {inst?.autoJoin ? t("project.autoJoins") : ""}</p>
       {/if}
       {#if details?.pack.changelog}
-        <h3>What's new</h3>
+        <h3>{t("project.whatsNew")}</h3>
         <pre class="changelog">{details.pack.changelog}</pre>
       {/if}
       {#if details && !details.pack.servers.length && !details.pack.changelog}
-        <p class="hint">Nothing else to show here yet.</p>
+        <p class="hint">{t("project.nothingElse")}</p>
       {/if}
     {:else if tab === "mods"}
       {#if optional.length}
-        <h3>Optional</h3>
+        <h3>{t("project.optional")}</h3>
         {#each optional as f}
           {@const on = !details?.disabledOptional.includes(f.path)}
           <label class="card row toggle">
@@ -187,36 +179,36 @@
             <span>{f.name ?? f.path.split("/").pop()}</span>
           </label>
         {/each}
-        <p class="hint">Changes apply on the next Play.</p>
+        <p class="hint">{t("project.applyNextPlay")}</p>
       {/if}
-      <h3>Included</h3>
+      <h3>{t("project.included")}</h3>
       <div class="mods">
         {#each mods.filter((m) => !m.optional) as m}<div class="mod">{m.path.slice(5)}</div>{/each}
       </div>
     {:else if tab === "options" && inst}
       <div class="grid">
         <label class="field">
-          <span>Memory: {memGb} GB</span>
+          <span>{t("project.memory", { gb: memGb })}</span>
           <input type="range" min="1024" max="32768" step="512" value={inst.memoryMb ?? mc?.memoryMb ?? 4096}
             oninput={(e) => (inst!.memoryMb = +(e.target as HTMLInputElement).value)} onchange={saveInst} />
-          <span class="hint">{mc?.memoryMb ? `The pack suggests ${(mc.memoryMb / 1024).toFixed(1)} GB.` : "More isn't always faster."}
-            {#if inst.memoryMb}<button class="ghost link" onclick={() => { inst!.memoryMb = null; saveInst(); }}>Reset</button>{/if}</span>
+          <span class="hint">{mc?.memoryMb ? t("project.packSuggests", { gb: gb(mc.memoryMb) }) : t("project.moreNotFaster")}
+            {#if inst.memoryMb}<button class="ghost link" onclick={() => { inst!.memoryMb = null; saveInst(); }}>{t("project.reset")}</button>{/if}</span>
         </label>
         <label class="field">
-          <span>Java</span>
+          <span>{t("project.java")}</span>
           <div class="row">
-            <input readonly value={inst.javaPath ?? "Automatic (recommended)"} style="flex: 1" />
-            <button onclick={pickJava}>Choose…</button>
-            {#if inst.javaPath}<button onclick={() => { inst!.javaPath = null; saveInst(); }}>Automatic</button>{/if}
+            <input readonly value={inst.javaPath ?? t("project.javaAuto")} style="flex: 1" />
+            <button onclick={pickJava}>{t("project.choose")}</button>
+            {#if inst.javaPath}<button onclick={() => { inst!.javaPath = null; saveInst(); }}>{t("project.automatic")}</button>{/if}
           </div>
         </label>
         <label class="field">
-          <span>Extra Java arguments</span>
+          <span>{t("project.extraJava")}</span>
           <textarea rows="2" value={inst.jvmArgs.join(" ")} placeholder="-XX:+UseZGC"
             onchange={(e) => { inst!.jvmArgs = (e.target as HTMLTextAreaElement).value.split(/\s+/).filter(Boolean); saveInst(); }}></textarea>
         </label>
         <label class="field">
-          <span>Window size</span>
+          <span>{t("project.windowSize")}</span>
           <div class="row">
             <input type="number" placeholder="854" style="width: 90px" value={inst.width ?? ""} onchange={(e) => { inst!.width = +(e.target as HTMLInputElement).value || null; saveInst(); }} />
             ×
@@ -225,24 +217,24 @@
         </label>
         <label class="row check">
           <input type="checkbox" bind:checked={inst.autoJoin} onchange={saveInst} />
-          <span>Join the server when the game starts</span>
+          <span>{t("project.autoJoin")}</span>
         </label>
         <div class="row">
-          <button onclick={() => api.openFolder(project.id)}><Icon name="folder" size={14} /> Open game folder</button>
+          <button onclick={() => api.openFolder(project.id)}><Icon name="folder" size={14} /> {t("project.openFolder")}</button>
           {#if installed}
             {#if confirmUninstall}
-              <span class="error">Deletes this project's folder, including singleplayer worlds.</span>
-              <button class="danger" onclick={uninstall}>Delete</button>
-              <button onclick={() => (confirmUninstall = false)}>Cancel</button>
+              <span class="error">{t("project.uninstallWarn")}</span>
+              <button class="danger" onclick={uninstall}>{t("project.delete")}</button>
+              <button onclick={() => (confirmUninstall = false)}>{t("project.cancel")}</button>
             {:else}
-              <button class="danger" onclick={() => (confirmUninstall = true)}>Uninstall…</button>
+              <button class="danger" onclick={() => (confirmUninstall = true)}>{t("project.uninstall")}</button>
             {/if}
           {/if}
-          {#if savedNote}<span class="hint">Saved</span>{/if}
+          {#if savedNote}<span class="hint">{t("project.saved")}</span>{/if}
         </div>
       </div>
     {:else if tab === "log"}
-      <pre class="log" bind:this={logEl}>{task.log.join("\n") || "Nothing yet. Output appears here while installing and playing."}</pre>
+      <pre class="log" bind:this={logEl}>{task.log.join("\n") || t("project.logEmpty")}</pre>
     {/if}
   </div>
 </div>

@@ -1,0 +1,7 @@
+{
+  "_comment": "Library hosts named by the loader profiles at run time (not in our source). From meta.fabricmc.net/v2/versions/loader/1.21.1/0.16.9/profile/json and meta.quiltmc.org/v3/versions/loader/1.21.1/0.30.2/profile/json, libraries[].url; Forge installer mirrors from files.minecraftforge.net/mirrors-2.0.json; hosts the Forge 2.0 installer resolves before a headless install from MinecraftForge/Installer SimpleInstaller.java; 2026-11-30.",
+  "fabric": ["https://maven.fabricmc.net/"],
+  "forgeMirrors": ["https://maven.minecraftforge.net/", "https://maven.creeperhost.net/"],
+  "forgeInstaller": ["https://sessionserver.mojang.com/", "https://authserver.mojang.com/"],
+  "quilt": ["https://maven.fabricmc.net/", "https://maven.quiltmc.org/repository/release/"]
+}

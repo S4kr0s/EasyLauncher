@@ -1,0 +1,3 @@
+# Warnings main's packaged builds have, one message per line (as scripts/build-warnings.mjs prints it).
+# Main's last build (CI run 46147400171) had one, "unused field `license` in `workspace.package`",
+# which this branch fixes, so nothing is allowed.

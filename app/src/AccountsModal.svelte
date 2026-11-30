@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import { api, type Account, type DeviceCode } from "./lib/api";
   import Icon from "./Icon.svelte";
+  import { t } from "./lib/i18n";
 
   let { onClose }: { onClose: () => void } = $props();
   let accounts = $state<Account[]>([]);
@@ -28,7 +29,7 @@
       const poll = async () => {
         if (!code) return;
         if (Date.now() > deadline) {
-          error = "The code expired. Try again.";
+          error = t("accounts.expired");
           code = null;
           return;
         }
@@ -64,51 +65,51 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal" role="dialog" aria-label="Accounts">
-    <h2>Accounts</h2>
+  <div class="modal" role="dialog" aria-label={t("accounts.title")}>
+    <h2>{t("accounts.title")}</h2>
 
     {#each accounts as a (a.id)}
       <div class="acc" class:on={a.active}>
         <div class="avatar">{a.name.slice(0, 1).toUpperCase()}</div>
         <div class="who">
           <b>{a.name}</b>
-          <span class="hint">{a.kind === "microsoft" ? "Microsoft" : "Offline (singleplayer and offline servers only)"}</span>
+          <span class="hint">{a.kind === "microsoft" ? t("accounts.microsoft") : t("accounts.offline")}</span>
         </div>
         {#if a.active}
-          <span class="badge"><Icon name="check" size={13} /> Active</span>
+          <span class="badge"><Icon name="check" size={13} /> {t("accounts.active")}</span>
         {:else}
-          <button onclick={async () => { await api.selectAccount(a.id); load(); }}>Use</button>
+          <button onclick={async () => { await api.selectAccount(a.id); load(); }}>{t("accounts.use")}</button>
         {/if}
-        <button class="ghost" title="Remove" aria-label="Remove {a.name}" onclick={async () => { await api.removeAccount(a.id); load(); }}><Icon name="x" size={14} /></button>
+        <button class="ghost" title={t("accounts.remove")} aria-label={t("accounts.removeName", { name: a.name })} onclick={async () => { await api.removeAccount(a.id); load(); }}><Icon name="x" size={14} /></button>
       </div>
     {/each}
 
     {#if code}
       <div class="code">
-        <p>On the page that just opened, enter this code and sign in with the Microsoft account you play Minecraft with:</p>
+        <p>{t("accounts.enterCode")}</p>
         <div class="big">{code.userCode}</div>
         <div class="row">
-          <button onclick={() => navigator.clipboard.writeText(code!.userCode)}>Copy code</button>
-          <button onclick={() => api.openUrl(code!.verificationUri)}>Open page again</button>
-          <span class="hint">Waiting for you to finish…</span>
+          <button onclick={() => navigator.clipboard.writeText(code!.userCode)}>{t("accounts.copyCode")}</button>
+          <button onclick={() => api.openUrl(code!.verificationUri)}>{t("accounts.openAgain")}</button>
+          <span class="hint">{t("accounts.waiting")}</span>
         </div>
       </div>
     {:else}
       <div class="add">
         {#if msAvailable}
-          <button class="primary" onclick={signIn}>Sign in with Microsoft</button>
+          <button class="primary" onclick={signIn}>{t("accounts.signIn")}</button>
         {:else}
-          <p class="hint">Microsoft sign-in isn't set up in this build yet. Offline players work for testing.</p>
+          <p class="hint">{t("accounts.noMicrosoft")}</p>
         {/if}
         <form class="row" onsubmit={(e) => { e.preventDefault(); addOffline(); }}>
-          <input placeholder="Offline player name" bind:value={offlineName} maxlength="16" />
-          <button disabled={!offlineName}>Add offline</button>
+          <input placeholder={t("accounts.offlineName")} bind:value={offlineName} maxlength="16" />
+          <button disabled={!offlineName}>{t("accounts.addOffline")}</button>
         </form>
       </div>
     {/if}
     {#if error}<p class="error">{error}</p>{/if}
 
-    <div class="row end"><button onclick={onClose}>Done</button></div>
+    <div class="row end"><button onclick={onClose}>{t("accounts.done")}</button></div>
   </div>
 </div>
 

@@ -1,11 +1,19 @@
 name: build
 
+# Pull requests and main build unsigned installers whose updater uses a throwaway
+# key made in the job and a feed that never answers. Only v* tags reach the `release` environment, which holds
+# the signing secrets (scripts/setup-release-env.sh); scripts/check-workflows.mjs
+# fails the build when any other job reads a secret.
+
 on:
   push:
     branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -14,7 +22,43 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - name: Version is the same everywhere
+        run: node scripts/check-version.mjs
+      - name: Workflow guard
+        run: node scripts/check-workflows.mjs
+      - name: Script tests
+        run: node --test 'scripts/test/*.test.mjs'
+      - name: Update download hosts are listed in Privacy
+        # Any public repository's latest-release asset takes the same redirect path as EasyLauncher's own.
+        # EasyLauncher's feed is /releases/latest/download/latest.json: latest -> the tag's download -> asset host.
+        run: node scripts/release-hosts.mjs https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64
+      - name: UI tests
+        run: npm test && npx svelte-check --threshold warning
+        working-directory: app
       - run: cargo test -p easylauncher-core -p ezl
+      - name: No ezl or core build warnings beyond main's
+        shell: bash # pipefail: a failed build must not pass through tee
+        run: |
+          cargo build -p ezl 2>&1 | tee "$RUNNER_TEMP/ezl-build.log"
+          node scripts/build-warnings.mjs "$RUNNER_TEMP/ezl-build.log"
+      - name: ezl reports the workspace version
+        run: |
+          v=$(node -p "require('./app/package.json').version")
+          got=$(cargo run -q -p ezl -- --version)
+          echo "$got"
+          [ "$got" = "ezl $v" ] || { echo "ezl --version says '$got', expected 'ezl $v'" >&2; exit 1; }
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Third-party notices are current
+        run: scripts/notices.sh --check
 
   app:
     needs: test
@@ -31,20 +75,187 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Throwaway updater key
+        shell: bash
+        run: |
+          npx --yes @tauri-apps/cli@2 signer generate --ci -p "" -w "$RUNNER_TEMP/ci.key" -f > /dev/null
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/ci.key")"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD="
+            echo "STUB_SIGN_LOG=$RUNNER_TEMP/stub-sign.log"
+          } >> "$GITHUB_ENV"
+      - name: Windows sign command (a stub that records its calls)
+        if: runner.os == 'Windows'
+        shell: bash
+        # Quoted: the composite action passes overlay-args through bash word splitting.
+        run: echo "SIGN_ARGS=--sign-command 'node \"$(cygpath -m "$PWD")/scripts/test/stub-sign.mjs\" %1'" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/build-app
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
+          tauri-args: ${{ matrix.args }}
+          rust-targets: ${{ matrix.targets }}
+          # "$RUNNER_TEMP" expands at run time, quoted: the inlined runner.temp expression loses the Windows backslashes.
+          # NO_FEED: these artifacts trust a throwaway key, so they must never be offered real releases.
+          overlay-args: --updater "$RUNNER_TEMP/ci.key.pub" --endpoint https://127.0.0.1:9/latest.json ${{ env.SIGN_ARGS }}
+        env:
+          # Repository variable, once the Microsoft app is approved.
+          EASYLAUNCHER_MS_CLIENT_ID: ${{ vars.EASYLAUNCHER_MS_CLIENT_ID }}
+      - name: App crate tests
+        run: cargo test -p easylauncher
+      - name: Updater signatures verify
+        shell: bash
+        run: node scripts/verify-minisign.mjs --pubkey "$RUNNER_TEMP/ci.key.pub" $(find target -path '*/release/bundle/*' \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
+      - name: Shipped version is the workspace version
+        shell: bash
+        run: |
+          v=$(node -p "require('./app/package.json').version")
+          if [ "$RUNNER_OS" = macOS ]; then
+            plist=$(find target -path '*/bundle/macos/EasyLauncher.app/Contents/Info.plist' | head -1)
+            got=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+            min=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")
+            bin=$(dirname "$plist")/MacOS/easylauncher
+            vtool -show-build "$bin" | grep -E 'minos|architecture'
+            # The one archive serves darwin-aarch64 and darwin-x86_64: both slices must be there.
+            archs=$(lipo -archs "$bin")
+            for a in arm64 x86_64; do [[ " $archs " == *" $a "* ]] || { echo "the app binary has no $a slice (has: $archs)" >&2; exit 1; }; done
+            [ "$min" = 11.0 ] || { echo "LSMinimumSystemVersion is $min, README says 11" >&2; exit 1; }
+            scripts/check-minos.sh "$bin" 11.0
+          else
+            exe=$(find target/release -maxdepth 1 -iname 'easylauncher.exe' | head -1)
+            got=$(powershell -NoProfile -Command "(Get-Item '$exe').VersionInfo.ProductVersion" | tr -d '\r')
+          fi
+          echo "built $got, workspace $v"
+          # Exact: 1.0.0-beta.1 is not 1.0.0. Windows file versions may carry a fourth part (1.0.0.0).
+          [ "$got" = "$v" ] || { [ "$RUNNER_OS" = Windows ] && [ "$got" = "$v.0" ]; } || { echo "built $got, expected $v" >&2; exit 1; }
+      - name: Windows sign command ran for the app and the installer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cat "$STUB_SIGN_LOG"
+          grep -qi 'easylauncher.exe$' "$STUB_SIGN_LOG"
+          grep -qi 'setup.exe$' "$STUB_SIGN_LOG"
+      - name: A failing sign command stops the build
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: app
+        run: |
+          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/ci.key.pub" --endpoint https://127.0.0.1:9/latest.json --sign-command "node \"$(cygpath -m "$PWD/..")/scripts/test/stub-sign.mjs\" --fail %1" --out "$RUNNER_TEMP/fail.json"
+          if npx tauri build --bundles nsis --config "$RUNNER_TEMP/fail.json" > "$RUNNER_TEMP/fail.log" 2>&1; then
+            echo "tauri build succeeded although signing failed" >&2; exit 1
+          fi
+          grep -q 'stub-sign: refusing' "$RUNNER_TEMP/fail.log"
+          echo "ok: signing failure fails the build"
+      - shell: bash
+        run: cp "$RUNNER_TEMP/ci.key.pub" ci.key.pub
+      - uses: actions/upload-artifact@v4
         with:
-          targets: ${{ matrix.targets }}
-      - uses: Swatinem/rust-cache@v2
-      - run: npm ci
+          name: EasyLauncher-${{ matrix.os }}
+          path: |
+            target/**/release/bundle/dmg/*.dmg
+            target/**/release/bundle/macos/*.app.tar.gz
+            target/**/release/bundle/macos/*.app.tar.gz.sig
+            target/**/release/bundle/nsis/*.exe
+            target/**/release/bundle/nsis/*.exe.sig
+            ci.key.pub
+          if-no-files-found: error
+
+  # Same aggregation as a release, on the PR's builds (each OS signed with its own throwaway key).
+  updater-manifest:
+    needs: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Signatures verify
+        run: |
+          for os in macos-latest windows-latest; do
+            node scripts/verify-minisign.mjs --pubkey dist/EasyLauncher-$os/ci.key.pub $(find dist/EasyLauncher-$os \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
+          done
+      - name: latest.json
+        run: |
+          v=$(node -p "require('./app/package.json').version")
+          node scripts/latest-json.mjs --version "$v" --artifacts dist --out release --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/v$v"
+          head -c 2000 release/latest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-preview
+          path: release/latest.json
+
+  # The workspace version → the next patch through the real updater, served from 127.0.0.1 (scripts/e2e).
+  # Windows reports its result without blocking: its merge gate is the signed
+  # build above; a real Windows update is checked by hand after the release.
+  updater-e2e:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            bundles: app
+          - os: windows-latest
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Throwaway updater key
+        shell: bash
+        run: |
+          npx --yes @tauri-apps/cli@2 signer generate --ci -p "" -w "$RUNNER_TEMP/e2e.key" -f > /dev/null
+          echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/e2e.key")" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/build-app
+        with:
+          tauri-args: --bundles ${{ matrix.bundles }}
+          features: updater-e2e
+          overlay-args: --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure
+      - name: Keep the old build
+        shell: bash
+        # Moved, not copied: the next build writes into the same folder, and each folder must hold one version.
+        run: mkdir -p "$RUNNER_TEMP/old" && mv target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/old/"
+      - name: Build the next patch version
+        shell: bash
         working-directory: app
-      - run: npx svelte-check --threshold warning
-        working-directory: app
-      # Signing + notarization, only when the secrets exist (docs/SIGNING.md).
+        run: |
+          old=$(node -p "require('./package.json').version")
+          new=$(node ../scripts/next-patch.mjs "$old")
+          echo "OLD_VERSION=$old" >> "$GITHUB_ENV"; echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
+          node ../scripts/tauri-overlay.mjs --updater "$RUNNER_TEMP/e2e.key.pub" --endpoint http://127.0.0.1:8765/latest.json --insecure --version "$new" --out "$RUNNER_TEMP/new.json"
+          npx tauri build --bundles ${{ matrix.bundles }} --features updater-e2e --config "$RUNNER_TEMP/new.json"
+          mkdir -p "$RUNNER_TEMP/new" && cp -R ../target/release/bundle/${{ matrix.bundles == 'app' && 'macos' || 'nsis' }}/* "$RUNNER_TEMP/new/"
+      - name: The e2e build has the hook the release check looks for
+        shell: bash
+        run: scripts/e2e-hook.sh present
+      - name: Update end to end (macOS)
+        if: runner.os == 'macOS'
+        run: scripts/e2e/updater-mac.sh "$RUNNER_TEMP/old/EasyLauncher.app" "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP"
+      - name: Update end to end (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: scripts/e2e/updater-windows.sh "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP"
+
+  # ---- Release: v* tags only, inside the protected `release` environment ----
+
+  release-app:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, app, updater-e2e]
+    environment: release
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - os: windows-latest
+            args: ""
+            targets: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the version
+        shell: bash
+        run: node scripts/check-version.mjs --tag "${GITHUB_REF#refs/tags/}"
       # Tauri treats a set-but-empty variable as "sign", so only non-empty ones are exported.
       - name: Apple signing secrets
         if: runner.os == 'macOS'
@@ -60,6 +271,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          [ -n "$APPLE_SIGNING_IDENTITY" ] || { echo "No Apple signing secrets in the release environment (docs/SIGNING.md)" >&2; exit 1; }
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             if [ -n "${!v}" ]; then echo "$v=${!v}" >> "$GITHUB_ENV"; fi
           done
@@ -67,14 +279,30 @@ jobs:
             printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
             echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
           fi
-      - run: npx tauri build ${{ matrix.args }}
-        working-directory: app
+      # Azure Trusted Signing stays off until the repository variable WINDOWS_SIGNING is "true".
+      - name: Windows signing tool
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'true'
+        shell: bash
+        run: cargo install trusted-signing-cli --locked
+      - uses: ./.github/actions/build-app
+        with:
+          tauri-args: ${{ matrix.args }}
+          rust-targets: ${{ matrix.targets }}
+          overlay-args: --release --updater app/src-tauri/updater.pub
         env:
-          # Repository variable, once the Microsoft app is approved.
           EASYLAUNCHER_MS_CLIENT_ID: ${{ vars.EASYLAUNCHER_MS_CLIENT_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WINDOWS_SIGNING: ${{ vars.WINDOWS_SIGNING || 'false' }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       # Tauri notarizes the .app only; notarize and staple the disk image as well.
       - name: Notarize the dmg
-        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           dmg=$(find target -path '*/bundle/dmg/*.dmg' | head -1)
@@ -85,29 +313,60 @@ jobs:
           fi
           xcrun notarytool submit "$dmg" "${auth[@]}" --wait --timeout 30m
           xcrun stapler staple "$dmg"
+      - name: Gatekeeper accepts the app and the dmg
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app=$(find target -path '*/bundle/macos/EasyLauncher.app' -maxdepth 6 | head -1)
+          dmg=$(find target -path '*/bundle/dmg/*.dmg' | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          xcrun stapler validate "$app"
           xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+      - name: The test-only updater-e2e hook is not in the release app
+        shell: bash
+        run: scripts/e2e-hook.sh absent
+      - name: Updater signatures verify against the committed key
+        shell: bash
+        run: node scripts/verify-minisign.mjs --pubkey app/src-tauri/updater.pub $(find target -path '*/release/bundle/*' \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
       - uses: actions/upload-artifact@v4
         with:
-          name: EasyLauncher-${{ matrix.os }}
+          name: release-${{ matrix.os }}
           path: |
             target/**/release/bundle/dmg/*.dmg
+            target/**/release/bundle/macos/*.app.tar.gz
+            target/**/release/bundle/macos/*.app.tar.gz.sig
             target/**/release/bundle/nsis/*.exe
+            target/**/release/bundle/nsis/*.exe.sig
           if-no-files-found: error
 
-  # Pushing a tag like v0.2.0 publishes both installers as a GitHub Release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: app
+    needs: release-app
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: dist
+      - name: Installers and latest.json
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          node scripts/check-version.mjs --tag "$tag"
+          node scripts/verify-minisign.mjs --pubkey app/src-tauri/updater.pub $(find dist \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
+          node scripts/release-notes.mjs "${tag#v}" > notes.md
+          node scripts/latest-json.mjs --version "${tag#v}" --artifacts dist --out release --notes-file notes.md \
+            --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/$tag"
+          cp "$(find dist -name '*.dmg' | head -1)" "release/EasyLauncher_${tag#v}_universal.dmg"
+          ls -la release
       - uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/**/*.dmg
-            dist/**/*.exe
-          generate_release_notes: true
+          # v1.1.0-beta.1 is a prerelease: releases/latest (the update feed) skips it, so stable clients never get it.
+          prerelease: ${{ contains(github.ref, '-') }}
+          body_path: notes.md
+          files: release/*

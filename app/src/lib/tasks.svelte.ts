@@ -1,4 +1,5 @@
 import type { CoreEvent, Missing } from "./api";
+import { t as t_, message } from "./i18n";
 
 export class Task {
   running = $state(false);
@@ -25,6 +26,19 @@ class Tasks {
   // A plain Map on purpose: get() runs during rendering, where writing to
   // $state is not allowed. Each Task's own fields are reactive.
   #map = new Map<string, Task>();
+  /** Ids with a game or install in flight; written only from begin/handle/done (events, not rendering). */
+  #active = $state<string[]>([]);
+
+  /** True while any game or install runs (Settings › Updates disables Install then). */
+  get anyRunning() {
+    return this.#active.length > 0;
+  }
+
+  #mark(id: string, on: boolean) {
+    const has = this.#active.includes(id);
+    if (on && !has) this.#active = [...this.#active, id];
+    else if (!on && has) this.#active = this.#active.filter((x) => x !== id);
+  }
 
   get(id: string): Task {
     let t = this.#map.get(id);
@@ -37,16 +51,29 @@ class Tasks {
 
   begin(id: string) {
     const t = this.get(id);
+    this.#mark(id, true);
     t.running = true;
     t.error = null;
     t.exitCode = null;
     t.needs = null;
-    t.stage = "Starting…";
+    t.stage = t_("task.starting");
     t.done = t.total = 0;
+  }
+
+  /** Starts play or update. The command's own error means it never started and no task-done follows,
+   * so the task ends here (e.g. refused while EasyLauncher installs an update). */
+  async run(id: string, call: () => Promise<unknown>) {
+    this.begin(id);
+    try {
+      await call();
+    } catch (e) {
+      this.done(id, message(String(e)));
+    }
   }
 
   handle(id: string, e: CoreEvent) {
     const t = this.get(id);
+    this.#mark(id, true);
     t.running = true;
     switch (e.kind) {
       case "stage":
@@ -72,14 +99,15 @@ class Tasks {
     const t = this.get(id);
     t.needs = needs?.length ? needs : null;
     if (kind) t.resume = kind;
-    if (t.needs) t.push(`== ${t.needs.length} file(s) need a browser download`);
+    if (t.needs) t.push(`== ${t_("task.needsDownloads", { n: t.needs.length })}`);
+    this.#mark(id, false);
     t.running = false;
     t.playing = false;
     t.stage = "";
     t.error = error ?? null;
     t.exitCode = exitCode ?? null;
     if (error) t.push(`!! ${error}`);
-    if (exitCode != null) t.push(`== Game closed (exit code ${exitCode})`);
+    if (exitCode != null) t.push(`== ${t_("task.gameClosed", { code: String(exitCode) })}`);
   }
 }
 
