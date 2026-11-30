@@ -39,6 +39,23 @@ describe("Settings › Updates", () => {
     expect(screen.queryByText(/Close the game/)).toBeNull();
   });
 
+  it("after a failed install, a game running still leaves a manual check", async () => {
+    const d = deps({ check: vi.fn(async () => fakeUpdate("1.0.1", [], "connection reset")) });
+    const u = new Updater(d);
+    await u.check();
+    await u.install();
+    expect(u.state).toMatchObject({ kind: "error", retry: "install" });
+    render(UpdatesSection, { updater: u, busy: true });
+    (d.check as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => fakeUpdate("1.0.2"));
+    const check = screen.getByRole("button", { name: "Check for updates" }) as HTMLButtonElement;
+    expect(check.disabled).toBe(false);
+    await fireEvent.click(check);
+    await tick();
+    expect(d.check).toHaveBeenCalledTimes(2);
+    expect(d.begin).toHaveBeenCalledOnce(); // only the failed install reserved the app
+    expect(await screen.findByText(/1\.0\.2/)).toBeTruthy();
+  });
+
   it("after a failed install, Try again waits with a hint while a game or install runs", async () => {
     const found = fakeUpdate("1.0.1", [], "connection reset");
     const d = deps({ check: vi.fn(async () => found) });

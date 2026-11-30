@@ -95,7 +95,8 @@ EasyLauncher has no account of its own, no server, no analytics and no ads. It c
 Microsoft sign-in tokens stay in the data folder on your computer.
 
 On Windows, the installer downloads Microsoft's WebView2 runtime from `go.microsoft.com` (which
-hands the download to `msedge.sf.dl.delivery.mp.microsoft.com`) if your computer doesn't have it yet
+hands the download to `msedge.sf.dl.delivery.mp.microsoft.com`; Microsoft's bootstrapper also asks
+`msedge.api.cdp.microsoft.com` which runtime to fetch) if your computer doesn't have it yet
 (Windows 10 and 11 usually do).
 
 ## License

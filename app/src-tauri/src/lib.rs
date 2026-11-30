@@ -347,14 +347,15 @@ fn end_app_update(s: State<'_, App>) {
 pub fn run() {
     #[cfg(feature = "updater-e2e")]
     updater_e2e::env_from_args();
-    let launcher = Launcher::new(Paths::new(Paths::default_root()));
+    let root = Paths::default_root();
+    let busy = Busy::with_lock_file(root.join("busy.lock"));
+    let launcher = Launcher::new(Paths::new(root));
     let context = tauri::generate_context!();
     // Release builds get `plugins.updater` (public key, endpoint) from the CI
     // config overlay; builds without it have no updater at all.
     let updater = context.config().plugins.0.contains_key("updater");
-    // One EasyLauncher at a time (registered first, as the plugin requires): the busy state that
-    // keeps an update from installing under a running game lives in this process, so a second
-    // launch only brings the first window forward.
+    // One EasyLauncher at a time (registered first, as the plugin requires): a second launch only
+    // brings the first window forward. The busy lock file still guards updates if two start at once.
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -370,7 +371,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder
-        .manage(App { launcher, busy: Busy::default(), updater })
+        .manage(App { launcher, busy, updater })
         .setup(|_app| {
             #[cfg(feature = "updater-e2e")]
             updater_e2e::run(_app.handle().clone());

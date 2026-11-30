@@ -48,9 +48,11 @@ describe("network contacts", () => {
       const privacy = readme.slice(readme.indexOf("## Privacy"));
       expect(privacy).toContain("`go.microsoft.com`");
       expect(privacy).toContain("`msedge.sf.dl.delivery.mp.microsoft.com`");
+      expect(privacy).toContain("`msedge.api.cdp.microsoft.com`");
       const listed = CONTACTS.map((c) => c.host);
       expect(listed).toContain("go.microsoft.com");
       expect(listed).toContain("msedge.sf.dl.delivery.mp.microsoft.com");
+      expect(listed).toContain("msedge.api.cdp.microsoft.com");
     }
   });
 

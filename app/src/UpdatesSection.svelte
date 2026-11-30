@@ -56,7 +56,11 @@
       <p class="error">{t("updates.failed", { error: s.message })}</p>
       <!-- Retrying a failed install installs: like Install, it waits while a game or install runs. -->
       {@const waits = busy && s.retry === "install"}
-      <div class="row"><button disabled={waits} onclick={() => !waits && updater.retry()}>{t("updates.retry")}</button></div>
+      <div class="row">
+        <button disabled={waits} onclick={() => !waits && updater.retry()}>{t("updates.retry")}</button>
+        <!-- Asking the feed again never installs, so it stays available while a game runs. -->
+        {#if s.retry === "install"}<button onclick={() => updater.check()}>{t("updates.check")}</button>{/if}
+      </div>
       {#if waits}<p class="hint">{t("updates.inUse")}</p>{/if}
     {:else}
       {#if s.kind === "none"}
