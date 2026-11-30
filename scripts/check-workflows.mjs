@@ -99,7 +99,8 @@ export function checkWorkflows(dir) {
     for (const [id, job] of Object.entries(wf.jobs ?? {})) {
       const env = envName(job);
       const secret = usesSecrets(job);
-      if (env !== undefined && strip(env) !== env) problems.push(`${f}: job ${id} computes its environment name`);
+      // Fail closed: any expression anywhere in the name, even between literal characters.
+      if (env !== undefined && (typeof env !== "string" || env.includes("${{"))) problems.push(`${f}: job ${id} computes its environment name`);
       if (env === "release" && f !== RELEASE_FILE) problems.push(`${f}: job ${id} uses the release environment; only ${RELEASE_FILE} may`);
       if (secret && env !== "release") problems.push(`${f}: job ${id} reads secrets outside the release environment`);
       // ref_name is ambiguous (a branch can be named v1.0.0); conditions must use github.ref.

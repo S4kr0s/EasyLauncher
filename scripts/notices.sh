@@ -10,6 +10,10 @@ check=false
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# The UI imports THIRD_PARTY_NOTICES.md, so the notices build needs the file to exist;
+# an empty one is enough (and --check then reports it as stale).
+[[ -e THIRD_PARTY_NOTICES.md ]] || : > THIRD_PARTY_NOTICES.md
+
 cargo about generate --workspace --fail scripts/notices/about.hbs -o "$tmp/rust.md"
 (cd app && NOTICES_OUT="$tmp/npm.md" npx vite build --config vite.notices.config.ts --outDir "$tmp/dist" --emptyOutDir --logLevel error)
 for f in rust.md npm.md; do

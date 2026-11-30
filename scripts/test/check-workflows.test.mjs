@@ -68,6 +68,8 @@ test("github.ref_name, other workflows, computed names and reusable workflows fa
   assert.match(problems({ "other.yml": job([`if: ${T}`, "environment: Release"]) }).join(), /only build\.yml may/);
   assert.match(problems({ "other.yml": job([`if: ${T}`, "environment: { name: RELEASE }"]) }).join(), /only build\.yml may/);
   assert.match(problems({ "build.yml": job([`if: ${T}`, "environment: ${{ github.ref_name }}"]) }).join(), /computes its environment name/);
+  assert.match(problems({ "build.yml": job([`if: ${T}`, "environment: rel${{ 'e' }}ase"]) }).join(), /computes its environment name/);
+  assert.match(problems({ "build.yml": job([`if: ${T}`, "environment: { name: \"r${{ 'eleas' }}e\" }"]) }).join(), /computes its environment name/);
   assert.match(
     problems({ "build.yml": `on: push\njobs:\n  j:\n    if: ${T}\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n` }).join(),
     /passes secrets to a reusable workflow/,
