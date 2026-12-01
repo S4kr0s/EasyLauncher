@@ -11,7 +11,8 @@ export function versions(root) {
   const ws = cargo.match(/\[workspace\.package\][^[]*?\bversion\s*=\s*"([^"]+)"/s)?.[1];
   const pkg = JSON.parse(readFileSync(join(root, "app", "package.json"), "utf8")).version;
   const lockJson = JSON.parse(readFileSync(join(root, "app", "package-lock.json"), "utf8"));
-  const lock = readFileSync(join(root, "Cargo.lock"), "utf8");
+  // A Windows checkout may turn the lockfile's line endings into CRLF.
+  const lock = readFileSync(join(root, "Cargo.lock"), "utf8").replace(/\r\n/g, "\n");
   const crate = (name) => lock.match(new RegExp(`\\[\\[package\\]\\]\\nname = "${name}"\\nversion = "([^"]+)"`))?.[1];
   const conf = JSON.parse(readFileSync(join(root, "app", "src-tauri", "tauri.conf.json"), "utf8"));
   return {

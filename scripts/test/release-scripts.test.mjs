@@ -67,6 +67,13 @@ test("check-version: each place that drifts is named", () => {
   }
 });
 
+test("check-version: a Windows checkout with CRLF line endings passes", () => {
+  const { version } = check(root);
+  const { dir, edit } = versionTree();
+  for (const f of ["Cargo.toml", "Cargo.lock", "app/package.json", "app/package-lock.json", "app/src-tauri/tauri.conf.json"]) edit(f, (t) => t.replace(/\r?\n/g, "\r\n"));
+  assert.deepEqual(check(dir, `v${version}`).problems, []);
+});
+
 test("check-version: a tag must match", () => {
   const { version } = check(root);
   assert.match(check(root, "v0.0.1").problems.join(), /tag v0\.0\.1 does not match/);
