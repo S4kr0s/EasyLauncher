@@ -19,10 +19,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -74,7 +74,7 @@ jobs:
             targets: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Throwaway updater key
         shell: bash
         run: |
@@ -146,7 +146,7 @@ jobs:
           echo "ok: signing failure fails the build"
       - shell: bash
         run: cp "$RUNNER_TEMP/ci.key.pub" ci.key.pub
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EasyLauncher-${{ matrix.os }}
           path: |
@@ -163,8 +163,8 @@ jobs:
     needs: app
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
       - name: Signatures verify
@@ -177,7 +177,7 @@ jobs:
           v=$(node -p "require('./app/package.json').version")
           node scripts/latest-json.mjs --version "$v" --artifacts dist --out release --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/v$v"
           head -c 2000 release/latest.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-preview
           path: release/latest.json
@@ -198,7 +198,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Throwaway updater key
         shell: bash
         run: |
@@ -252,7 +252,7 @@ jobs:
             targets: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Tag matches the version
         shell: bash
         run: node scripts/check-version.mjs --tag "${GITHUB_REF#refs/tags/}"
@@ -330,7 +330,7 @@ jobs:
       - name: Updater signatures verify against the committed key
         shell: bash
         run: node scripts/verify-minisign.mjs --pubkey app/src-tauri/updater.pub $(find target -path '*/release/bundle/*' \( -name '*.app.tar.gz' -o -name '*-setup.exe' \))
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.os }}
           path: |
@@ -349,8 +349,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: dist

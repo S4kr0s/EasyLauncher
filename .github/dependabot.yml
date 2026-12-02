@@ -11,5 +11,6 @@ updates:
     groups:
       npm: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: github-actions
-    directory: /
+    # The composite action in .github/actions pins its own actions.
+    directories: ["/", "/.github/actions/*"]
     schedule: { interval: weekly }
