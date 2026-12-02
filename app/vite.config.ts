@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { taggedLogger } from "./vite-logger";
+import { taggedLogger } from "./vite-logger.ts";
 
 // The repository root: Vite checks `?raw` imports by folder, and About reads ../THIRD_PARTY_NOTICES.md.
 const repo = fileURLToPath(new URL("..", import.meta.url));
