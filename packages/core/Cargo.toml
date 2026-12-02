@@ -14,10 +14,10 @@ sha1 = "0.10"
 hex = "0.4"
 url = "2"
 futures = "0.3"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 fastnbt = "2"
-md-5 = "0.10"
-dirs = "6"
+md-5 = "0.11"
+dirs = "7"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 walkdir = "2"
 
