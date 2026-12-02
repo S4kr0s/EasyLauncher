@@ -370,3 +370,31 @@ fn asset_layout(paths: &Paths, v: &VersionJson) -> Result<(Option<PathBuf>, bool
     }
     Ok((Some(vdir), index.map_to_resources))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn extract_natives_unpacks_deflated_entries_and_skips_meta_inf_and_escapes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let jar = tmp.path().join("natives.jar");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, body) in [("META-INF/MANIFEST.MF", "m"), ("liblwjgl.dylib", "native"), ("sub/liba.so", "a"), ("../escape.so", "x")] {
+            w.start_file(name, opts).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.add_directory("emptydir/", opts).unwrap();
+        w.finish().unwrap();
+
+        let out = tmp.path().join("natives");
+        extract_natives(&[jar], &out).unwrap();
+        assert_eq!(std::fs::read_to_string(out.join("liblwjgl.dylib")).unwrap(), "native");
+        assert_eq!(std::fs::read_to_string(out.join("sub/liba.so")).unwrap(), "a");
+        assert!(!out.join("META-INF").exists());
+        assert!(!out.join("emptydir").exists());
+        assert!(!tmp.path().join("escape.so").exists());
+    }
+}

@@ -374,3 +374,33 @@ fn prism_index(instance: &Path) -> HashMap<String, CurseForgeFile> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_pack_toml_parses() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/example-pack.toml");
+        let cfg: Config = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(cfg.id, "atm10");
+        assert!(cfg.description.is_some());
+    }
+
+    #[test]
+    fn prism_index_reads_packwiz_curseforge_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let idx = tmp.path().join("mods/.index");
+        std::fs::create_dir_all(&idx).unwrap();
+        std::fs::write(
+            idx.join("jei.pw.toml"),
+            "name = \"Just Enough Items\"\nfilename = \"jei.jar\"\n\n[download]\nhash-format = \"sha1\"\nhash = \"ABCDEF\"\n\n[update.curseforge]\nfile-id = 4242\nproject-id = 1\n",
+        )
+        .unwrap();
+        std::fs::write(idx.join("broken.pw.toml"), "not = [toml").unwrap();
+        let out = prism_index(tmp.path());
+        assert_eq!(out.len(), 1);
+        let f = &out["abcdef"];
+        assert_eq!((f.category, f.slug.as_str(), f.file_id, f.name.as_str(), f.filename.as_str()), ("mc-mods", "jei", 4242, "Just Enough Items", "jei.jar"));
+    }
+}
