@@ -2,8 +2,8 @@
 // writes the licenses of the npm packages that end up in the bundle.
 import { defineConfig, mergeConfig } from "vite";
 import license from "rollup-plugin-license";
-import base from "./vite.config";
-import { licenseText } from "./notices-text";
+import base from "./vite.config.ts";
+import { licenseText } from "./notices-text.ts";
 
 const out = process.env.NOTICES_OUT;
 if (!out) throw new Error("NOTICES_OUT is not set");
