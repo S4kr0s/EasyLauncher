@@ -1,0 +1,9 @@
+id: easylauncher.ui
+name: Svelte component tests
+kind: unit
+# windows only until the Mac mini is free (test rework, Dec 2026); then pool: {os: [mac, windows]}
+targets: [windows]
+setup: [cd app && npm ci]
+runner: {adapter: vitest, cwd: app}
+budget: {tests: 15m}
+on: ['push:main']
