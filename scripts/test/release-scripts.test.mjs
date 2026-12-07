@@ -260,6 +260,11 @@ test("check-minos: every slice needs a deployment target of at most the maximum"
   const { spawnSync } = await import("node:child_process");
   const { chmodSync } = await import("node:fs");
   const script = fileURLToPath(new URL("../check-minos.sh", import.meta.url));
+  // On Windows, prefer Git's Bash when present. The system bash.exe can be a WSL launcher.
+  const windows = process.platform === "win32";
+  const git = windows && spawnSync("git", ["--exec-path"], { encoding: "utf8" });
+  const gitBash = git && git.status === 0 && join(git.stdout.trim(), "..", "..", "..", "bin", "bash.exe");
+  const bash = gitBash && existsSync(gitBash) ? gitBash : "bash";
   // Fake lipo/vtool: the slices and their load commands come from the environment.
   const run = (archs, builds, max = "11.0") => {
     const bin = mkdtempSync(join(tmpdir(), "minos-"));
@@ -267,11 +272,14 @@ test("check-minos: every slice needs a deployment target of at most the maximum"
     writeFileSync(join(bin, "vtool"), `#!/usr/bin/env bash\ncat "$(dirname "$0")/$2.txt"\n`); // vtool -arch <a> -show-build <bin>
     for (const [a, out] of Object.entries(builds)) writeFileSync(join(bin, `${a}.txt`), `${out}\n`);
     for (const f of ["lipo", "vtool"]) chmodSync(join(bin, f), 0o755);
-    return spawnSync("bash", [script, "app", max], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+    // Let Bash convert the fixture directory to its own PATH format before invoking the checker.
+    const args = [bin, script, "app", max].map((arg) => windows ? arg.replaceAll("\\", "/") : arg);
+    return spawnSync(bash, ["-c", 'fixtures=$(cd -- "$1" && pwd) || exit; shift; PATH="$fixtures:$PATH" exec bash "$@"', "check-minos", ...args], { encoding: "utf8" });
   };
   const build = (v) => `Load command 10\n      cmd LC_BUILD_VERSION\n    minos ${v}\n      sdk 15.0\n     tool LD\n  version 1100.0`;
   const legacy = (v) => `Load command 9\n      cmd LC_VERSION_MIN_MACOSX\n  version ${v}\n      sdk 15.0`;
-  assert.equal(run("x86_64 arm64", { x86_64: legacy("10.15"), arm64: build("11.0") }).status, 0);
+  const supported = run("x86_64 arm64", { x86_64: legacy("10.15"), arm64: build("11.0") });
+  assert.equal(supported.status, 0, supported.error?.message ?? (supported.stderr || supported.stdout));
   assert.equal(run("x86_64 arm64", { x86_64: build("10.13"), arm64: build("11.0") }).status, 0);
   const newer = run("x86_64 arm64", { x86_64: build("10.15"), arm64: build("12.0") });
   assert.equal(newer.status, 1);
