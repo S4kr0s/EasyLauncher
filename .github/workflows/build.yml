@@ -364,7 +364,7 @@ jobs:
             --base-url "https://github.com/S4kr0s/EasyLauncher/releases/download/$tag"
           cp "$(find dist -name '*.dmg' | head -1)" "release/EasyLauncher_${tag#v}_universal.dmg"
           ls -la release
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           # v1.1.0-beta.1 is a prerelease: releases/latest (the update feed) skips it, so stable clients never get it.
           prerelease: ${{ contains(github.ref, '-') }}
