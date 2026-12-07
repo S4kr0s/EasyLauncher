@@ -1,0 +1,14 @@
+id: easylauncher.scripts
+name: Release and contract checks
+kind: unit
+# windows only until the Mac mini is free (test rework, Dec 2026); then pool: {os: [mac, windows]}
+targets: [windows]
+setup: [cd app && npm ci]
+runner:
+  adapter: generic
+  cwd: .
+  command: node --test --test-reporter=tap "scripts/test/*.test.mjs"
+  tap: true
+shard: none
+budget: {tests: 15m}
+on: ['push:main']
