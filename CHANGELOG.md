@@ -3,6 +3,12 @@
 All notable changes to EasyLauncher. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-17
+
+### Changed
+- Updated the app icon to the EasyApps duotone style across macOS, Windows, and the About window.
+- Streamed verified installs, batched game output, hardened launcher state, and eliminated production `.unwrap()`/`.expect()` traps across the Rust and Svelte codebase.
+
 ## [1.0.0]
 
 ### Added

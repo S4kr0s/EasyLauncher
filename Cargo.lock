@@ -1050,7 +1050,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "easylauncher"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "easylauncher-core",
@@ -1069,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "easylauncher-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1186,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "ezl"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
