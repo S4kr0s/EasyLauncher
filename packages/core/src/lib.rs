@@ -5,6 +5,7 @@
 
 pub mod accounts;
 pub mod download;
+pub mod fs_util;
 pub mod hash;
 pub mod keys;
 pub mod library;

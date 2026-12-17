@@ -1,8 +1,13 @@
 //! Builds a pack folder from an instance folder and a `pack.toml`.
 
 use anyhow::{bail, Context, Result};
-use easylauncher_core::hash::sha1_file;
 use easylauncher_core::manifest::*;
+use easylauncher_core::{
+    download::{response_json, Http},
+    fs_util,
+    hash::sha1_file,
+    paths,
+};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -83,7 +88,7 @@ struct KeysConfig {
 }
 
 pub async fn build(instance: &Path, config: &Path, out: &Path, modrinth: bool, version: Option<String>) -> Result<()> {
-    let cfg: Config = toml::from_str(&std::fs::read_to_string(config).with_context(|| format!("reading {}", config.display()))?)
+    let cfg: Config = toml::from_str(&fs_util::text(config).with_context(|| format!("reading {}", config.display()))?)
         .with_context(|| format!("parsing {}", config.display()))?;
     if !instance.is_dir() {
         bail!("{} is not a folder", instance.display());
@@ -95,11 +100,12 @@ pub async fn build(instance: &Path, config: &Path, out: &Path, modrinth: bool, v
     let mut entries = Vec::new();
     let mut entry_rules: Vec<&Rule> = Vec::new();
     let mut sources: HashMap<String, PathBuf> = HashMap::new();
-    for e in walkdir::WalkDir::new(instance).sort_by_file_name().into_iter().filter_map(|e| e.ok()) {
+    for e in walkdir::WalkDir::new(instance).sort_by_file_name() {
+        let e = e?;
         if !e.file_type().is_file() {
             continue;
         }
-        let rel = e.path().strip_prefix(instance)?.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let rel = paths::rel_path(instance, e.path())?;
         if rel.starts_with(".easylauncher/") || rel.contains("/.index/") || exclude.is_match(&rel) || cfg.keys.contains_key(&rel) {
             continue;
         }
@@ -111,7 +117,7 @@ pub async fn build(instance: &Path, config: &Path, out: &Path, modrinth: bool, v
         if policy == Policy::Keys {
             bail!("{rel}: use a [keys.\"{rel}\"] table for keys files");
         }
-        let sha = sha1_file(e.path())?.unwrap();
+        let sha = sha1_file(e.path())?.with_context(|| format!("{rel} disappeared while building"))?;
         let size = e.metadata()?.len();
         sources.insert(sha.clone(), e.path().to_path_buf());
         entry_rules.push(rule);
@@ -133,7 +139,7 @@ pub async fn build(instance: &Path, config: &Path, out: &Path, modrinth: bool, v
         let mut defaults = k.defaults.clone();
         let sep = k.separator.clone().unwrap_or_else(|| ":".into());
         if !k.defaults_from_instance.is_empty() {
-            let text = std::fs::read_to_string(instance.join(path)).unwrap_or_default();
+            let text = fs_util::optional_text(&paths::checked_join(instance, path)?)?;
             let pats = globs(k.defaults_from_instance.iter().map(String::as_str))?;
             for line in text.lines() {
                 if let Some((key, v)) = line.split_once(sep.as_str()) {
@@ -189,10 +195,10 @@ pub async fn build(instance: &Path, config: &Path, out: &Path, modrinth: bool, v
         } else {
             let dest = out.join("files").join(&sha);
             if !dest.exists() {
-                std::fs::copy(&sources[&sha], &dest)?;
+                fs_util::copy(sources.get(&sha).context("missing source file")?, &dest)?;
             }
             hosted += 1;
-            hosted_bytes += e.size.unwrap_or(0);
+            hosted_bytes = hosted_bytes.saturating_add(e.size.unwrap_or(0));
             e.urls.push(format!("files/{sha}"));
         }
     }
@@ -243,9 +249,9 @@ pub async fn build(instance: &Path, config: &Path, out: &Path, modrinth: bool, v
         files: entries,
     };
     pack.validate()?;
-    std::fs::write(out.join("pack.json"), serde_json::to_vec_pretty(&pack)?)?;
+    fs_util::write_json(&out.join("pack.json"), &pack)?;
     prune(out, &pack)?;
-    let total: u64 = pack.files.iter().filter_map(|f| f.size).sum();
+    let total: u64 = pack.files.iter().filter_map(|f| f.size).fold(0, u64::saturating_add);
     eprintln!(
         "{} {}: {} files ({} MB), {} from Modrinth, {} via browser, {} self-hosted ({} MB) → {}",
         pack.id,
@@ -282,19 +288,22 @@ fn globs<'a>(pats: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> {
 }
 
 async fn modrinth_lookup(hashes: &[String]) -> Result<HashMap<String, String>> {
-    let client = reqwest::Client::builder().user_agent(easylauncher_core::USER_AGENT).build()?;
+    let client = Http::new().client()?;
     let mut out = HashMap::new();
     for chunk in hashes.chunks(500) {
-        let v: HashMap<String, Value> = client
-            .post("https://api.modrinth.com/v2/version_files")
-            .json(&json!({"hashes": chunk, "algorithm": "sha1"}))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        let v: HashMap<String, Value> = response_json(
+            client
+                .post("https://api.modrinth.com/v2/version_files")
+                .json(&json!({"hashes": chunk, "algorithm": "sha1"}))
+                .send()
+                .await?
+                .error_for_status()?,
+        )
+        .await?;
         for (sha, ver) in v {
-            let url = ver["files"].as_array().into_iter().flatten().find(|f| f["hashes"]["sha1"].as_str() == Some(sha.as_str())).and_then(|f| f["url"].as_str());
+            let url = ver.get("files").and_then(Value::as_array).into_iter().flatten()
+                .find(|f| f.pointer("/hashes/sha1").and_then(Value::as_str) == Some(sha.as_str()))
+                .and_then(|f| f.get("url")?.as_str());
             if let Some(u) = url {
                 out.insert(sha, u.to_string());
             }
@@ -311,7 +320,8 @@ pub fn hub(site: &Path, name: &str) -> Result<()> {
         if !pj.exists() {
             continue;
         }
-        let p: Pack = serde_json::from_slice(&std::fs::read(&pj)?)?;
+        let p: Pack = fs_util::read_json(&pj)?;
+        p.validate()?;
         let dir = e.file_name().to_string_lossy().into_owned();
         projects.push(HubProject {
             id: p.id,
@@ -324,7 +334,7 @@ pub fn hub(site: &Path, name: &str) -> Result<()> {
     }
     projects.sort_by(|a, b| a.name.cmp(&b.name));
     let hub = Hub { schema: SCHEMA, name: name.into(), projects };
-    std::fs::write(site.join("hub.json"), serde_json::to_vec_pretty(&hub)?)?;
+    fs_util::write_json(&site.join("hub.json"), &hub)?;
     eprintln!("hub.json: {} projects", hub.projects.len());
     Ok(())
 }
@@ -354,7 +364,7 @@ fn prism_index(instance: &Path) -> HashMap<String, CurseForgeFile> {
         for f in rd.flatten() {
             let p = f.path();
             let Some(slug) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".pw.toml")) else { continue };
-            let Ok(v) = std::fs::read_to_string(&p).map_err(anyhow::Error::from).and_then(|t| Ok(t.parse::<toml::Table>()?)) else { continue };
+            let Ok(v) = fs_util::text(&p).and_then(|t| Ok(t.parse::<toml::Table>()?)) else { continue };
             let dl = v.get("download");
             let sha = dl.and_then(|d| d.get("hash")).and_then(|h| h.as_str());
             let fmt = dl.and_then(|d| d.get("hash-format")).and_then(|h| h.as_str());

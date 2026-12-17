@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 pub const SCHEMA: u32 = 1;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Hub {
     pub schema: u32,
@@ -15,7 +15,7 @@ pub struct Hub {
     pub projects: Vec<HubProject>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HubProject {
     pub id: String,
@@ -30,7 +30,7 @@ pub struct HubProject {
     pub version: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     pub schema: u32,
@@ -54,7 +54,7 @@ pub struct Pack {
     pub files: Vec<FileEntry>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MinecraftSpec {
     /// Exact version id, or `latest-release` / `latest-snapshot`.
@@ -99,7 +99,7 @@ pub struct Server {
     pub address: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncRules {
     /// Folders the pack fully controls; files there that the launcher did not
@@ -145,7 +145,7 @@ pub enum Policy {
     Keys,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
     /// Relative to the instance (game) folder, forward slashes.
@@ -197,23 +197,39 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+pub fn check_id(id: &str) -> anyhow::Result<()> {
+    crate::paths::component(id)?;
+    anyhow::ensure!(id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')), "invalid pack id {id:?}");
+    Ok(())
+}
+
+impl Hub {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.schema == SCHEMA, "unsupported hub schema {}", self.schema);
+        for p in &self.projects {
+            check_id(&p.id)?;
+        }
+        Ok(())
+    }
+}
+
 impl Pack {
     /// Structural checks a launcher must run before trusting a manifest.
     pub fn validate(&self) -> anyhow::Result<()> {
-        if self.schema > SCHEMA {
-            anyhow::bail!(
-                "pack {} needs a newer EasyLauncher (schema {}, this launcher supports {})",
-                self.id, self.schema, SCHEMA
-            );
+        if self.schema != SCHEMA {
+            anyhow::bail!("pack {} needs a newer EasyLauncher (schema {}, this launcher supports {})", self.id, self.schema, SCHEMA);
         }
-        if self.id.is_empty()
-            || !self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            anyhow::bail!("pack id {:?} may only contain letters, digits, - and _", self.id);
+        check_id(&self.id)?;
+        if let Some(mc) = &self.minecraft {
+            crate::paths::component(&mc.version)?;
+            if let Some(ver) = &mc.loader.version {
+                crate::paths::component(ver)?;
+            }
         }
         let mut seen = std::collections::HashSet::new();
         for f in &self.files {
             crate::paths::safe_join(std::path::Path::new("/"), &f.path)?;
+            anyhow::ensure!(!f.path.ends_with('/'), "missing file name in {}", f.path);
             if !seen.insert(f.path.to_lowercase()) {
                 anyhow::bail!("duplicate file {}", f.path);
             }
@@ -221,7 +237,7 @@ impl Pack {
                 Policy::Keys => {}
                 _ => {
                     let sha = f.sha1.as_deref().unwrap_or("");
-                    if sha.len() != 40 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                    if crate::hash::prefix(sha).is_err() {
                         anyhow::bail!("file {} needs a sha1", f.path);
                     }
                     match (&f.manual, f.urls.is_empty()) {

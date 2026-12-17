@@ -11,10 +11,11 @@
   import { createUpdater } from "./lib/shell";
   import type { Updater } from "./lib/updater.svelte";
 
-  let overview = $state<Overview | null>(null);
+  let overview = $state.raw<Overview | null>(null);
   let selected = $state<string | null>(null);
   let loadError = $state<string | null>(null);
   let accounts = $state<Account[]>([]);
+  let accountError = $state<string | null>(null);
   let showAccounts = $state(false);
   let showSettings = $state(false);
   let showAbout = $state(false);
@@ -30,7 +31,7 @@
     try {
       overview = await api.overview();
       loadError = null;
-      for (const id of overview.running) tasks.get(id).running = true;
+      for (const id of overview.running ?? []) tasks.get(id).running = true;
       if (!selected || !overview.projects.some((p) => p.id === selected)) selected = overview.projects[0]?.id ?? null;
     } catch (e) {
       loadError = String(e);
@@ -38,7 +39,12 @@
   }
 
   async function refreshAccounts() {
-    accounts = (await api.listAccounts()).accounts;
+    try {
+      accounts = (await api.listAccounts()).accounts;
+      accountError = null;
+    } catch (e) {
+      accountError = String(e);
+    }
   }
 
   async function addHub() {
@@ -64,11 +70,13 @@
   }
 
   onMount(() => {
-    refresh();
-    refreshAccounts();
-    createUpdater().then(async (u) => {
-      updater = u;
-      await u.startup(api.getSettings);
+    const frame = requestAnimationFrame(() => {
+      refresh();
+      refreshAccounts();
+      createUpdater().then(async (u) => {
+        updater = u;
+        await u.startup(api.getSettings);
+      });
     });
     const un1 = onTask((id, e) => tasks.handle(id, e));
     const un2 = onTaskDone((d) => {
@@ -76,6 +84,7 @@
       refresh();
     });
     return () => {
+      cancelAnimationFrame(frame);
       un1.then((f) => f());
       un2.then((f) => f());
     };
@@ -113,6 +122,7 @@
       <p class="hint pad error" title={h.error}>{t("app.hubUnreachable")}</p>
     {/each}
 
+    {#if accountError}<p class="hint pad error">{accountError}</p>{/if}
     <div class="foot">
       <button class="ghost account" onclick={() => (showAccounts = true)}>
         <Icon name="user" size={16} />
@@ -151,9 +161,7 @@
         {#if hubError}<p class="error">{hubError}</p>{/if}
       </div>
     {:else if project}
-      {#key project.id}
-        <ProjectView {project} hasAccount={!!active} onAccount={() => (showAccounts = true)} onChanged={refresh} />
-      {/key}
+      <ProjectView {project} hasAccount={!!active} onAccount={() => (showAccounts = true)} onChanged={refresh} />
     {/if}
   </main>
 </div>

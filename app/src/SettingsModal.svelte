@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Modal from "./Modal.svelte";
   import { onMount } from "svelte";
   import { api, type HubStatus, type Settings } from "./lib/api";
   import Icon from "./Icon.svelte";
@@ -44,9 +45,13 @@
   // A failed save shows the stored settings again, so a switch never looks off while the file says on.
   // Not while a later save waits: that one writes the newer values (and reloads if it fails too).
   let savesPending = 0;
+  let queued = false;
   function save() {
+    if (queued) return;
+    queued = true;
     savesPending++;
     return serial(async () => {
+      queued = false;
       try {
         if (!settings) return;
         saveError = null;
@@ -86,14 +91,13 @@
     return serial(async () => {
       await api.removeHub(url);
       await reloadHubs();
-    });
+    }).catch((e) => { error = String(e); });
   }
 
   const name = (url: string) => hubs.find((h) => h.url === url)?.name ?? url;
 </script>
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal" role="dialog" aria-label={t("settings.title")}>
+<Modal label={t("settings.title")} {onClose} closeLabel={t("settings.done")}>
     <h2>{t("settings.title")}</h2>
     {#if settings}
       <h3>{t("settings.hubs")}</h3>
@@ -145,9 +149,7 @@
         <UpdatesSection {updater} busy={tasks.anyRunning} toggle={false} />
       {/if}
     {/if}
-    <div class="row end"><button onclick={onClose}>{t("settings.done")}</button></div>
-  </div>
-</div>
+</Modal>
 
 <style>
   h3 { margin: 18px 0 6px; font: var(--text-section-label); font-variant-numeric: tabular-nums; color: var(--ink-secondary); }
@@ -157,5 +159,4 @@
   .url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .adv { display: grid; gap: 14px; margin-top: 8px; }
   .link { color: var(--accent-text); padding: 8px 0; margin-top: 10px; }
-  .end { justify-content: flex-end; margin-top: 18px; }
 </style>

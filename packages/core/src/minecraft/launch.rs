@@ -9,7 +9,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
+use tokio::sync::mpsc;
+use tokio::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
 pub struct LaunchAccount {
@@ -45,22 +47,18 @@ fn sep() -> &'static str {
 fn substitute(s: &str, vars: &HashMap<&str, String>) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    while let Some(i) = rest.find("${") {
-        out.push_str(&rest[..i]);
-        match rest[i..].find('}') {
-            Some(j) => {
-                let key = &rest[i + 2..i + j];
-                match vars.get(key) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(&rest[i..i + j + 1]),
-                }
-                rest = &rest[i + j + 1..];
-            }
+    while let Some((before, token)) = rest.split_once("${") {
+        let Some((key, tail)) = token.split_once('}') else { break };
+        out.push_str(before);
+        match vars.get(key) {
+            Some(v) => out.push_str(v),
             None => {
-                out.push_str(&rest[i..]);
-                rest = "";
+                out.push_str("${");
+                out.push_str(key);
+                out.push('}');
             }
         }
+        rest = tail;
     }
     out.push_str(rest);
     out
@@ -95,7 +93,13 @@ pub fn command(paths: &Paths, p: &Prepared, o: &LaunchOptions) -> Result<(PathBu
     let v = &p.version;
     let mut env = p.env.clone();
     let modern = v.arguments.is_some();
-    let quick_play = serde_json::to_string(&v.arguments)?.contains("is_quick_play_multiplayer");
+    let quick_play = v.arguments.as_ref().is_some_and(|args| {
+        args.game
+            .iter()
+            .filter_map(|arg| arg.get("rules")?.as_array())
+            .flatten()
+            .any(|rule| rule.get("features").and_then(|f| f.get("is_quick_play_multiplayer")).is_some())
+    });
     if o.width.is_some() && o.height.is_some() {
         env.features.insert("has_custom_resolution".into());
     }
@@ -136,8 +140,8 @@ pub fn command(paths: &Paths, p: &Prepared, o: &LaunchOptions) -> Result<(PathBu
 
     let mut args = vec![format!("-Xmx{}m", o.memory_mb), format!("-Xms{}m", (o.memory_mb / 2).max(512).min(o.memory_mb))];
     args.extend(o.jvm_args.iter().cloned());
-    if modern {
-        collect(&v.arguments.as_ref().unwrap().jvm, &env, &vars, &mut args);
+    if let Some(a) = &v.arguments {
+        collect(&a.jvm, &env, &vars, &mut args);
     } else {
         if env.os == "osx" {
             args.push("-XstartOnFirstThread".into());
@@ -150,7 +154,7 @@ pub fn command(paths: &Paths, p: &Prepared, o: &LaunchOptions) -> Result<(PathBu
         args.push(cp.join(sep()));
     }
     if let Some(l) = v.logging.as_ref().and_then(|l| l.get("client")) {
-        let path = paths.assets().join("log_configs").join(&l.file.id);
+        let path = crate::paths::checked_join(&paths.assets().join("log_configs"), &l.file.id)?;
         let mut lv = HashMap::new();
         lv.insert("path", path.display().to_string());
         args.push(substitute(&l.argument, &lv));
@@ -174,10 +178,11 @@ pub fn command(paths: &Paths, p: &Prepared, o: &LaunchOptions) -> Result<(PathBu
 /// Starts the game and streams its output to the reporter. Resolves when the
 /// game exits, with its exit code.
 pub async fn run(paths: &Paths, p: &Prepared, o: &LaunchOptions, r: &Reporter) -> Result<i32> {
-    std::fs::create_dir_all(&o.game_dir)?;
+    tokio::fs::create_dir_all(&o.game_dir).await?;
     if p.map_to_resources {
         if let Some(v) = &p.assets_virtual {
-            copy_tree(v, &o.game_dir.join("resources"))?;
+            let (src, dst) = (v.clone(), o.game_dir.join("resources"));
+            tokio::task::spawn_blocking(move || copy_tree(&src, &dst)).await??;
         }
     }
     let (java, args) = command(paths, p, o)?;
@@ -189,28 +194,55 @@ pub async fn run(paths: &Paths, p: &Prepared, o: &LaunchOptions, r: &Reporter) -
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
     let mut child = cmd.spawn().with_context(|| format!("starting {}", java.display()))?;
-    let out = child.stdout.take().unwrap();
-    let err = child.stderr.take().unwrap();
-    let r1 = r.clone();
-    let r2 = r.clone();
-    let t1 = tokio::spawn(async move {
-        let mut l = BufReader::new(out).lines();
-        let mut x = Log4jText::default();
-        while let Ok(Some(line)) = l.next_line().await {
-            if let Some(line) = x.feed(line) {
-                r1(Event::Game { line });
+    let out = child.stdout.take().context("missing game stdout")?;
+    let err = child.stderr.take().context("missing game stderr")?;
+    let (tx, rx) = mpsc::channel(64);
+    let (status, stdout, stderr, ()) = tokio::join!(child.wait(), pipe(out, tx.clone(), true), pipe(err, tx, false), batches(rx, r));
+    stdout?;
+    stderr?;
+    Ok(status?.code().unwrap_or(-1))
+}
+
+// Bound even a single unterminated line. A non-UTF8 byte must not stop
+// drainage of a child pipe and leave the JVM blocked on its next write.
+async fn pipe(input: impl AsyncRead + Unpin, tx: mpsc::Sender<String>, xml: bool) -> Result<()> {
+    let mut reader = BufReader::new(input);
+    let mut cleaner = Log4jText::default();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if (&mut reader).take(64 << 10).read_until(b'\n', &mut bytes).await? == 0 {
+            break;
+        }
+        let line = String::from_utf8_lossy(&bytes).trim_end_matches(['\r', '\n']).to_owned();
+        let line = if xml { cleaner.feed(line) } else { Some(line) };
+        if let Some(line) = line {
+            if tx.send(line).await.is_err() {
+                break;
             }
         }
-    });
-    let t2 = tokio::spawn(async move {
-        let mut l = BufReader::new(err).lines();
-        while let Ok(Some(line)) = l.next_line().await {
-            r2(Event::Game { line });
+    }
+    Ok(())
+}
+
+// Preserve the game event shape and line boundaries for both CLI and IPC.
+// No timer exists while the pipes are idle. EOF flushes before task-done.
+async fn batches(mut rx: mpsc::Receiver<String>, r: &Reporter) {
+    while let Some(mut line) = rx.recv().await {
+        let deadline = Instant::now() + Duration::from_millis(60);
+        let timer = tokio::time::sleep_until(deadline);
+        tokio::pin!(timer);
+        while line.len() < 128 << 10 {
+            let next = tokio::select! {
+                biased;
+                _ = &mut timer => break,
+                value = rx.recv() => match value { Some(line) => line, None => break },
+            };
+            line.push('\n');
+            line.push_str(&next);
         }
-    });
-    let status = child.wait().await?;
-    let _ = tokio::join!(t1, t2);
-    Ok(status.code().unwrap_or(-1))
+        r(Event::Game { line });
+    }
 }
 
 /// Minecraft's launcher log config prints log4j XML events to stdout; this
@@ -224,18 +256,16 @@ struct Log4jText {
 impl Log4jText {
     fn feed(&mut self, line: String) -> Option<String> {
         if self.in_cdata {
-            match line.find("]]>") {
-                Some(i) => {
+            match line.split_once("]]>") {
+                Some((t, _)) => {
                     self.in_cdata = false;
-                    let t = &line[..i];
                     (!t.is_empty()).then(|| t.to_string())
                 }
                 None => Some(line),
             }
-        } else if let Some(i) = line.find("<![CDATA[") {
-            let rest = &line[i + 9..];
-            let text = match rest.find("]]>") {
-                Some(j) => &rest[..j],
+        } else if let Some((_, rest)) = line.split_once("<![CDATA[") {
+            let text = match rest.split_once("]]>") {
+                Some((text, _)) => text,
                 None => {
                     self.in_cdata = true;
                     rest
@@ -254,12 +284,13 @@ impl Log4jText {
 }
 
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
-    for e in walkdir::WalkDir::new(from).into_iter().filter_map(|e| e.ok()) {
+    crate::paths::reject_link(to)?;
+    for e in walkdir::WalkDir::new(from) {
+        let e = e?;
         if e.file_type().is_file() {
-            let dest = to.join(e.path().strip_prefix(from)?);
+            let dest = crate::paths::checked_join(to, &crate::paths::rel_path(from, e.path())?)?;
             if !dest.exists() {
-                std::fs::create_dir_all(dest.parent().unwrap())?;
-                std::fs::copy(e.path(), dest)?;
+                crate::fs_util::copy(e.path(), &dest)?;
             }
         }
     }
@@ -290,5 +321,27 @@ mod tests {
         let mut v = HashMap::new();
         v.insert("a", "1".to_string());
         assert_eq!(substitute("x${a}y${b}z", &v), "x1y${b}z");
+    }
+
+    #[tokio::test]
+    async fn game_bursts_are_batched_and_drained_before_return() -> Result<()> {
+        use std::sync::{Arc, Mutex};
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let captured = output.clone();
+        let report: Reporter = Arc::new(move |e| {
+            if let Event::Game { line } = e {
+                captured.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+            }
+        });
+        let mut bytes = b"line\n".repeat(10_000);
+        bytes.extend_from_slice(b"\xff\nlast");
+        let (tx, rx) = mpsc::channel(64);
+        let (read, ()) = tokio::join!(pipe(bytes.as_slice(), tx, false), batches(rx, &report));
+        read?;
+        let batches = output.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(batches.join("\n"), String::from_utf8_lossy(&bytes));
+        assert!(batches.len() < 100);
+        println!("10002 lines, game events = {}", batches.len());
+        Ok(())
     }
 }

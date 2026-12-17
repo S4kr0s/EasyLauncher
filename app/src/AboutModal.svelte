@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Modal from "./Modal.svelte";
   import { api } from "./lib/api";
   import { t, currentLang } from "./lib/i18n";
   import { info, LICENSE_URL, REPO, SUPPORT_LINKS, WEBSITE } from "./lib/about";
@@ -9,7 +10,7 @@
   let notices = $state<string | null>(null);
   let showNotices = $state(false);
   let noticesError = $state(false);
-  const lang = currentLang();
+  const lang = $derived(currentLang());
 
   async function toggleNotices() {
     showNotices = !showNotices;
@@ -25,8 +26,7 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal" role="dialog" aria-label={t("app.about")}>
+<Modal label={t("app.about")} {onClose} closeLabel={t("about.close")}>
     <div class="head">
       <img src={icon} alt="" width="72" height="72" />
       <div>
@@ -62,9 +62,7 @@
       {/if}
     {/if}
 
-    <div class="row end"><button onclick={onClose}>{t("about.close")}</button></div>
-  </div>
-</div>
+</Modal>
 
 <style>
   .head { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
@@ -81,5 +79,4 @@
     background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-md); padding: 10px;
     font-family: var(--font-mono); user-select: text;
   }
-  .end { justify-content: flex-end; margin-top: 18px; }
 </style>

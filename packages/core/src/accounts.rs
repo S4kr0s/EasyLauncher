@@ -5,7 +5,8 @@
 //! for the Minecraft API; its client id is a setting (or the
 //! `EASYLAUNCHER_MS_CLIENT_ID` build-time variable).
 
-use crate::download::Http;
+use crate::download::{response_json, Http};
+use crate::fs_util::Cache;
 use crate::minecraft::LaunchAccount;
 use crate::paths::Paths;
 use anyhow::{anyhow, bail, Context, Result};
@@ -24,7 +25,7 @@ pub enum Kind {
     Offline,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
     /// Minecraft UUID without dashes.
@@ -52,7 +53,7 @@ pub struct AccountInfo {
     pub active: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Accounts {
     #[serde(default)]
@@ -61,25 +62,23 @@ pub struct Accounts {
     pub active: Option<String>,
 }
 
+static ACCOUNTS: Cache<Accounts> = Cache::new();
+
 impl Accounts {
     pub fn load(paths: &Paths) -> Result<Self> {
-        match std::fs::read(paths.accounts_file()) {
-            Ok(b) => Ok(serde_json::from_slice(&b)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.into()),
-        }
+        ACCOUNTS.read(&paths.accounts_file(), Self::default)
     }
 
     pub fn save(&self, paths: &Paths) -> Result<()> {
-        let f = paths.accounts_file();
-        std::fs::create_dir_all(f.parent().unwrap())?;
-        std::fs::write(&f, serde_json::to_vec_pretty(self)?)?;
+        let path = paths.accounts_file();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600))?;
+            if path.symlink_metadata().is_ok_and(|m| m.is_symlink() || m.permissions().mode() & 0o777 != 0o600) {
+                return crate::fs_util::write_json(&path, self);
+            }
         }
-        Ok(())
+        ACCOUNTS.save(&path, self)
     }
 
     pub fn upsert(&mut self, a: Account) {
@@ -118,18 +117,10 @@ pub fn offline(name: &str) -> Result<Account> {
     let mut h: [u8; 16] = Md5::digest(format!("OfflinePlayer:{name}").as_bytes()).into();
     h[6] = (h[6] & 0x0f) | 0x30;
     h[8] = (h[8] & 0x3f) | 0x80;
-    Ok(Account {
-        id: hex::encode(h),
-        name: name.into(),
-        kind: Kind::Offline,
-        access_token: None,
-        refresh_token: None,
-        expires_at: None,
-        xuid: None,
-    })
+    Ok(Account { id: hex::encode(h), name: name.into(), kind: Kind::Offline, access_token: None, refresh_token: None, expires_at: None, xuid: None })
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceCode {
     pub user_code: String,
@@ -140,72 +131,62 @@ pub struct DeviceCode {
 }
 
 pub async fn ms_start(http: &Http, client_id: &str) -> Result<DeviceCode> {
-    let v: Value = http
-        .client
-        .post(format!("{MS}/devicecode"))
-        .form(&[("client_id", client_id), ("scope", SCOPE)])
-        .send()
-        .await?
-        .json()
-        .await?;
+    let v: Value =
+        response_json(http.client()?.post(format!("{MS}/devicecode")).form(&[("client_id", client_id), ("scope", SCOPE)]).send().await?).await?;
     if let Some(e) = v.get("error_description") {
         bail!("Microsoft login: {}", e.as_str().unwrap_or_default());
     }
     Ok(DeviceCode {
-        user_code: v["user_code"].as_str().context("no user_code")?.into(),
-        verification_uri: v["verification_uri"].as_str().unwrap_or("https://www.microsoft.com/link").into(),
-        device_code: v["device_code"].as_str().context("no device_code")?.into(),
-        interval: v["interval"].as_u64().unwrap_or(5),
-        expires_in: v["expires_in"].as_u64().unwrap_or(900),
+        user_code: v.get("user_code").and_then(Value::as_str).context("no user_code")?.into(),
+        verification_uri: v.get("verification_uri").and_then(Value::as_str).unwrap_or("https://www.microsoft.com/link").into(),
+        device_code: v.get("device_code").and_then(Value::as_str).context("no device_code")?.into(),
+        interval: v.get("interval").and_then(Value::as_u64).unwrap_or(5).clamp(1, 3600),
+        expires_in: v.get("expires_in").and_then(Value::as_u64).unwrap_or(900),
     })
 }
 
 /// One poll of the device-code token endpoint. `Ok(None)` = player has not
 /// finished signing in yet.
 pub async fn ms_poll(http: &Http, client_id: &str, device_code: &str) -> Result<Option<Account>> {
-    let v: Value = http
-        .client
-        .post(format!("{MS}/token"))
-        .form(&[
-            ("client_id", client_id),
-            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ("device_code", device_code),
-        ])
-        .send()
-        .await?
-        .json()
-        .await?;
+    let v: Value = response_json(
+        http.client()?
+            .post(format!("{MS}/token"))
+            .form(&[("client_id", client_id), ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"), ("device_code", device_code)])
+            .send()
+            .await?,
+    )
+    .await?;
     match v.get("error").and_then(|e| e.as_str()) {
         Some("authorization_pending") | Some("slow_down") => return Ok(None),
-        Some(e) => bail!("Microsoft login failed: {}", v["error_description"].as_str().unwrap_or(e)),
+        Some(e) => bail!("Microsoft login failed: {}", v.get("error_description").and_then(Value::as_str).unwrap_or(e)),
         None => {}
     }
-    let ms_token = v["access_token"].as_str().context("no access_token")?;
-    let refresh = v["refresh_token"].as_str().map(String::from);
+    let ms_token = v.get("access_token").and_then(Value::as_str).context("no access_token")?;
+    let refresh = v.get("refresh_token").and_then(Value::as_str).map(String::from);
     Ok(Some(minecraft_login(http, ms_token, refresh).await?))
 }
 
 async fn refresh_ms(http: &Http, client_id: &str, refresh_token: &str) -> Result<Account> {
-    let v: Value = http
-        .client
-        .post(format!("{MS}/token"))
-        .form(&[("client_id", client_id), ("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", SCOPE)])
-        .send()
-        .await?
-        .json()
-        .await?;
+    let v: Value = response_json(
+        http.client()?
+            .post(format!("{MS}/token"))
+            .form(&[("client_id", client_id), ("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", SCOPE)])
+            .send()
+            .await?,
+    )
+    .await?;
     if v.get("error").is_some() {
         bail!("your Microsoft login expired, please sign in again");
     }
-    let ms_token = v["access_token"].as_str().context("no access_token")?;
-    let refresh = v["refresh_token"].as_str().map(String::from).or(Some(refresh_token.to_string()));
+    let ms_token = v.get("access_token").and_then(Value::as_str).context("no access_token")?;
+    let refresh = v.get("refresh_token").and_then(Value::as_str).map(String::from).or(Some(refresh_token.to_string()));
     minecraft_login(http, ms_token, refresh).await
 }
 
 async fn post_json(http: &Http, url: &str, body: Value) -> Result<Value> {
-    let r = http.client.post(url).header("Accept", "application/json").json(&body).send().await?;
+    let r = http.client()?.post(url).header("Accept", "application/json").json(&body).send().await?;
     let status = r.status();
-    let v: Value = r.json().await.unwrap_or(Value::Null);
+    let v: Value = response_json(r).await.unwrap_or(Value::Null);
     if !status.is_success() {
         if let Some(x) = v.get("XErr").and_then(|x| x.as_u64()) {
             bail!(match x {
@@ -226,15 +207,16 @@ async fn minecraft_login(http: &Http, ms_token: &str, refresh: Option<String>) -
         json!({"Properties":{"AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":format!("d={ms_token}")},"RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT"}),
     )
     .await?;
-    let xbl_token = xbl["Token"].as_str().context("no Xbox token")?;
+    let xbl_token = xbl.get("Token").and_then(Value::as_str).context("no Xbox token")?;
     let xsts = post_json(
         http,
         "https://xsts.auth.xboxlive.com/xsts/authorize",
         json!({"Properties":{"SandboxId":"RETAIL","UserTokens":[xbl_token]},"RelyingParty":"rp://api.minecraftservices.com/","TokenType":"JWT"}),
     )
     .await?;
-    let xsts_token = xsts["Token"].as_str().context("no XSTS token")?;
-    let uhs = xsts["DisplayClaims"]["xui"][0]["uhs"].as_str().context("no user hash")?;
+    let xsts_token = xsts.get("Token").and_then(Value::as_str).context("no XSTS token")?;
+    let user = xsts.pointer("/DisplayClaims/xui/0").context("missing Xbox user")?;
+    let uhs = user.get("uhs").and_then(Value::as_str).context("no user hash")?;
     let mc = post_json(
         http,
         "https://api.minecraftservices.com/authentication/login_with_xbox",
@@ -242,21 +224,21 @@ async fn minecraft_login(http: &Http, ms_token: &str, refresh: Option<String>) -
     )
     .await
     .context("Minecraft rejected the login (is the launcher's Azure app approved for Minecraft?)")?;
-    let token = mc["access_token"].as_str().context("no Minecraft token")?.to_string();
-    let expires_in = mc["expires_in"].as_i64().unwrap_or(86400);
-    let profile = http.client.get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(&token).send().await?;
+    let token = mc.get("access_token").and_then(Value::as_str).context("no Minecraft token")?.to_string();
+    let expires_in = mc.get("expires_in").and_then(Value::as_i64).unwrap_or(86400);
+    let profile = http.client()?.get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(&token).send().await?;
     if profile.status().as_u16() == 404 {
         bail!("this Microsoft account does not own Minecraft Java Edition");
     }
-    let p: Value = profile.error_for_status()?.json().await?;
+    let p: Value = response_json(profile.error_for_status()?).await?;
     Ok(Account {
-        id: p["id"].as_str().context("no profile id")?.into(),
-        name: p["name"].as_str().unwrap_or("Player").into(),
+        id: p.get("id").and_then(Value::as_str).context("no profile id")?.into(),
+        name: p.get("name").and_then(Value::as_str).unwrap_or("Player").into(),
         kind: Kind::Microsoft,
         access_token: Some(token),
         refresh_token: refresh,
-        expires_at: Some(chrono::Utc::now().timestamp() + expires_in),
-        xuid: xsts["DisplayClaims"]["xui"][0]["xid"].as_str().map(String::from),
+        expires_at: Some(chrono::Utc::now().timestamp().checked_add(expires_in).context("invalid token lifetime")?),
+        xuid: user.get("xid").and_then(Value::as_str).map(String::from),
     })
 }
 
@@ -268,7 +250,7 @@ pub async fn launch_account(http: &Http, paths: &Paths, client_id: Option<&str>)
     let a = match a.kind {
         Kind::Offline => a,
         Kind::Microsoft => {
-            let fresh = a.expires_at.map(|t| t - 300 > chrono::Utc::now().timestamp()).unwrap_or(false);
+            let fresh = a.expires_at.map(|t| t.saturating_sub(300) > chrono::Utc::now().timestamp()).unwrap_or(false);
             if fresh {
                 a
             } else {

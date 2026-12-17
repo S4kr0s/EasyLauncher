@@ -17,9 +17,7 @@ impl Paths {
         if let Some(p) = std::env::var_os("EASYLAUNCHER_HOME") {
             return PathBuf::from(p);
         }
-        dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("EasyLauncher")
+        dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("EasyLauncher")
     }
 
     pub fn new(root: impl Into<PathBuf>) -> Self {
@@ -29,8 +27,9 @@ impl Paths {
     pub fn cache_objects(&self) -> PathBuf {
         self.root.join("cache").join("objects")
     }
-    pub fn object(&self, sha1: &str) -> PathBuf {
-        self.cache_objects().join(&sha1[..2]).join(sha1)
+    pub fn object(&self, sha1: &str) -> anyhow::Result<PathBuf> {
+        let prefix = crate::hash::prefix(sha1)?.to_ascii_lowercase();
+        Ok(self.cache_objects().join(prefix).join(sha1.to_ascii_lowercase()))
     }
     pub fn instances(&self) -> PathBuf {
         self.root.join("instances")
@@ -72,14 +71,14 @@ impl Paths {
 /// so a hostile manifest cannot write outside the instance.
 pub fn safe_join(base: &Path, rel: &str) -> anyhow::Result<PathBuf> {
     let p = Path::new(rel);
-    if rel.is_empty() || rel.contains('\\') {
+    if rel.is_empty() || rel.contains("//") || rel.contains(['\\', ':', '\0']) || rel.split('/').any(|p| p == "." || p.ends_with([' ', '.'])) {
         anyhow::bail!("invalid path {rel:?} (use forward slashes)");
     }
     let mut out = base.to_path_buf();
     for (i, c) in p.components().enumerate() {
         match c {
             Component::Normal(s) => {
-                if i == 0 && s == ".easylauncher" {
+                if i == 0 && s.eq_ignore_ascii_case(".easylauncher") {
                     anyhow::bail!("path {rel:?} targets the launcher's state folder");
                 }
                 out.push(s)
@@ -88,6 +87,34 @@ pub fn safe_join(base: &Path, rel: &str) -> anyhow::Result<PathBuf> {
         }
     }
     Ok(out)
+}
+
+pub fn component(name: &str) -> anyhow::Result<&str> {
+    anyhow::ensure!(!name.contains('/'), "invalid file name {name:?}");
+    safe_join(Path::new(""), name)?;
+    Ok(name)
+}
+
+pub fn rel_path(base: &Path, path: &Path) -> anyhow::Result<String> {
+    Ok(path.strip_prefix(base)?.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+}
+
+pub fn reject_link(path: &Path) -> anyhow::Result<()> {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_symlink() => anyhow::bail!("refusing symbolic link {}", path.display()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Check existing components as well as the spelling of an untrusted relative path.
+pub fn checked_join(base: &Path, rel: &str) -> anyhow::Result<PathBuf> {
+    let path = safe_join(base, rel)?;
+    reject_link(base)?;
+    for item in path.ancestors().take_while(|p| *p != base) {
+        reject_link(item)?;
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

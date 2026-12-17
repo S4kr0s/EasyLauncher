@@ -1,14 +1,26 @@
 import type { CoreEvent, Missing } from "./api";
 import { t as t_, message } from "./i18n";
 
+const MAX_LINES = 3000;
+const MAX_CHARS = 1 << 20;
+
 export class Task {
+  revision = $state(0);
   running = $state(false);
   stage = $state("");
   done = $state(0);
   total = $state(0);
   error = $state<string | null>(null);
-  /** Launcher messages and game output, newest last (capped). */
-  log = $state<string[]>([]);
+  // Only the version is reactive. Build a snapshot only while the log is visible.
+  #lines: string[] = [];
+  #head = 0;
+  #count = 0;
+  #chars = 0;
+  logVersion = $state(0);
+  log = $derived.by(() => {
+    this.logVersion;
+    return Array.from({ length: this.#count }, (_, i) => this.#lines[(this.#head + i) % MAX_LINES]);
+  });
   exitCode = $state<number | null>(null);
   playing = $state(false);
   /** Set when the task stopped because files must come through the browser. */
@@ -16,9 +28,18 @@ export class Task {
   /** What to run again once they are there. */
   resume = $state<"play" | "update">("play");
 
-  push(line: string) {
-    this.log.push(line);
-    if (this.log.length > 3000) this.log.splice(0, this.log.length - 3000);
+  push(batch: string) {
+    for (const line of batch.slice(-MAX_CHARS).split("\n")) {
+      while (this.#count === MAX_LINES || this.#chars + line.length > MAX_CHARS) {
+        this.#chars -= this.#lines[this.#head].length;
+        this.#lines[this.#head] = "";
+        this.#head = (this.#head + 1) % MAX_LINES;
+        this.#count--;
+      }
+      this.#lines[(this.#head + this.#count++) % MAX_LINES] = line;
+      this.#chars += line.length;
+    }
+    this.logVersion++;
   }
 }
 
@@ -97,6 +118,7 @@ class Tasks {
 
   done(id: string, error?: string | null, exitCode?: number | null, needs?: Missing[] | null, kind?: "play" | "update") {
     const t = this.get(id);
+    t.revision++;
     t.needs = needs?.length ? needs : null;
     if (kind) t.resume = kind;
     if (t.needs) t.push(`== ${t_("task.needsDownloads", { n: t.needs.length })}`);

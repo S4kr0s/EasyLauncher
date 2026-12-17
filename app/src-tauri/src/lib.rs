@@ -9,7 +9,7 @@ use easylauncher_core::paths::Paths;
 use easylauncher_core::progress::{Event, Reporter};
 use easylauncher_core::sync::{self, Op};
 use serde::Serialize;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod busy;
@@ -20,15 +20,20 @@ mod updater_e2e;
 use busy::Busy;
 
 struct App {
-    launcher: Launcher,
+    launcher: LazyLock<Launcher>,
+    scanner: Arc<Mutex<manual::Scanner>>,
     /// Project ids with a running task (install/update/game), and whether an
     /// app update is being installed.
-    busy: Busy,
+    busy: LazyLock<Busy>,
     /// The build has an updater configuration (release builds do; dev and PR builds don't).
     updater: bool,
 }
 
 type Res<T> = Result<T, String>;
+
+async fn disk<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(err)
+}
 
 fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
@@ -89,8 +94,9 @@ async fn add_hub(s: State<'_, App>, url: String) -> Res<String> {
 }
 
 #[tauri::command]
-fn remove_hub(s: State<'_, App>, url: String) -> Res<()> {
-    s.launcher.remove_hub(&url).map_err(err)
+async fn remove_hub(s: State<'_, App>, url: String) -> Res<()> {
+    let launcher = s.launcher.clone();
+    disk(move || launcher.remove_hub(&url)).await
 }
 
 #[derive(Serialize)]
@@ -107,8 +113,7 @@ struct Details {
 
 #[tauri::command]
 async fn details(s: State<'_, App>, manifest_url: String) -> Res<Details> {
-    let (pack, plan) = s.launcher.check(&manifest_url).await.map_err(err)?;
-    let st = sync::load_state(&s.launcher.instance_dir(&pack.id)).map_err(err)?;
+    let (pack, plan, st) = s.launcher.check_with_state(&manifest_url).await.map_err(err)?;
     Ok(Details {
         changes: plan.ops.iter().filter(|o| o.changes_disk()).count(),
         kept: plan.ops.iter().filter_map(|o| if let Op::KeepPlayer { path } = o { Some(path.clone()) } else { None }).collect(),
@@ -119,44 +124,36 @@ async fn details(s: State<'_, App>, manifest_url: String) -> Res<Details> {
     })
 }
 
-fn start(s: &State<'_, App>, id: &str) -> Res<()> {
-    s.busy.start(id)
+// Once accepted, both commands deliver exactly one task-done. Play returns
+// immediately, update resolves after the files have been committed.
+async fn run_task(app: AppHandle, id: String, manifest_url: String, play: bool) {
+    let s = app.state::<App>();
+    let r = reporter(&app, &id);
+    let result = if play {
+        s.launcher.play(&manifest_url, &id, &r).await.map(Some)
+    } else {
+        s.launcher.update_project(&manifest_url, Some(&id), &r).await.map(|_| None)
+    };
+    s.busy.finish(&id);
+    let (exit_code, (error, needs_downloads)) = match result {
+        Ok(code) => (code, (None, None)),
+        Err(e) => (None, outcome(e)),
+    };
+    let kind = if play { "play" } else { "update" }.into();
+    let _ = app.emit("task-done", TaskDone { project: id, kind, error, exit_code, needs_downloads });
 }
 
 #[tauri::command]
 async fn update(app: AppHandle, s: State<'_, App>, manifest_url: String, id: String) -> Res<()> {
-    start(&s, &id)?;
-    let launcher = s.launcher.clone();
-    let r = reporter(&app, &id);
-    let res = launcher.update(&manifest_url, &r).await;
-    s.busy.finish(&id);
-    let (error, needs_downloads) = res.err().map(outcome).unwrap_or_default();
-    // The outcome travels in task-done; an Err from this command means it never started (no task-done follows).
-    let _ = app.emit("task-done", TaskDone { project: id, kind: "update".into(), error, exit_code: None, needs_downloads });
+    s.busy.start(&id)?;
+    run_task(app, id, manifest_url, false).await;
     Ok(())
 }
 
-/// Updates and starts the game in the background; completion arrives as a
-/// `task-done` event.
 #[tauri::command]
 async fn play(app: AppHandle, s: State<'_, App>, manifest_url: String, id: String) -> Res<()> {
-    start(&s, &id)?;
-    let launcher = s.launcher.clone();
-    let r = reporter(&app, &id);
-    let app2 = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let res = launcher.play(&manifest_url, &id, &r).await;
-        let state = app2.state::<App>();
-        state.busy.finish(&id);
-        let (error, exit_code, needs_downloads) = match res {
-            Ok(c) => (None, Some(c), None),
-            Err(e) => {
-                let (error, needs) = outcome(e);
-                (error, None, needs)
-            }
-        };
-        let _ = app2.emit("task-done", TaskDone { project: id, kind: "play".into(), error, exit_code, needs_downloads });
-    });
+    s.busy.start(&id)?;
+    tauri::async_runtime::spawn(run_task(app, id, manifest_url, true));
     Ok(())
 }
 
@@ -164,58 +161,63 @@ async fn play(app: AppHandle, s: State<'_, App>, manifest_url: String, id: Strin
 #[tauri::command]
 async fn scan_downloads(s: State<'_, App>, items: Vec<Missing>) -> Res<Vec<String>> {
     let paths = s.launcher.paths.clone();
-    tauri::async_runtime::spawn_blocking(move || manual::scan(&paths, &manual::download_dirs(), &items))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(err)
+    let scanner = s.scanner.clone();
+    disk(move || scanner.lock().unwrap_or_else(|e| e.into_inner()).scan(&paths, &manual::download_dirs(), &items)).await
 }
 
 /// Takes a file the player picked by hand; returns its sha1 if it was one of `items`.
 #[tauri::command]
 async fn import_download(s: State<'_, App>, path: String, items: Vec<Missing>) -> Res<Option<String>> {
     let paths = s.launcher.paths.clone();
-    tauri::async_runtime::spawn_blocking(move || manual::import(&paths, std::path::Path::new(&path), &items))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(err)
+    disk(move || manual::import(&paths, std::path::Path::new(&path), &items)).await
 }
 
 #[tauri::command]
-fn set_optional(s: State<'_, App>, id: String, path: String, enabled: bool) -> Res<()> {
-    let inst = s.launcher.instance_dir(&id);
-    let mut st = sync::load_state(&inst).map_err(err)?;
-    if enabled {
-        st.disabled_optional.remove(&path);
-    } else {
-        st.disabled_optional.insert(path);
-    }
-    sync::save_state(&inst, &st).map_err(err)
+async fn set_optional(s: State<'_, App>, id: String, path: String, enabled: bool) -> Res<()> {
+    let launcher = s.launcher.clone();
+    disk(move || {
+        static EDIT: Mutex<()> = Mutex::new(());
+        let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        let inst = launcher.instance_dir(&id)?;
+        let mut st = sync::load_state(&inst)?;
+        if enabled {
+            st.disabled_optional.remove(&path);
+        } else {
+            st.disabled_optional.insert(path);
+        }
+        sync::save_state(&inst, &st)
+    })
+    .await
 }
 
 #[tauri::command]
-fn get_settings(s: State<'_, App>) -> Res<Settings> {
-    s.launcher.settings().map_err(err)
+async fn get_settings(s: State<'_, App>) -> Res<Settings> {
+    let launcher = s.launcher.clone();
+    disk(move || launcher.settings()).await
 }
 
 #[tauri::command]
-fn save_settings(s: State<'_, App>, settings: Settings) -> Res<()> {
-    s.launcher.save_settings(&settings).map_err(err)
+async fn save_settings(s: State<'_, App>, settings: Settings) -> Res<()> {
+    let launcher = s.launcher.clone();
+    disk(move || launcher.save_settings(&settings)).await
 }
 
 #[tauri::command]
-fn get_instance_settings(s: State<'_, App>, id: String) -> Res<InstanceSettings> {
-    s.launcher.instance_settings(&id).map_err(err)
+async fn get_instance_settings(s: State<'_, App>, id: String) -> Res<InstanceSettings> {
+    let launcher = s.launcher.clone();
+    disk(move || launcher.instance_settings(&id)).await
 }
 
 #[tauri::command]
-fn save_instance_settings(s: State<'_, App>, id: String, settings: InstanceSettings) -> Res<()> {
-    s.launcher.save_instance_settings(&id, &settings).map_err(err)
+async fn save_instance_settings(s: State<'_, App>, id: String, settings: InstanceSettings) -> Res<()> {
+    let launcher = s.launcher.clone();
+    disk(move || launcher.save_instance_settings(&id, &settings)).await
 }
 
 #[tauri::command]
-fn open_folder(s: State<'_, App>, id: String) -> Res<()> {
-    let dir = s.launcher.instance_dir(&id);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+async fn open_folder(s: State<'_, App>, id: String) -> Res<()> {
+    let dir = s.launcher.instance_dir(&id).map_err(err)?;
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -228,11 +230,16 @@ fn open_url(url: String) -> Res<()> {
 }
 
 #[tauri::command]
-fn uninstall(s: State<'_, App>, id: String) -> Res<()> {
+async fn uninstall(s: State<'_, App>, id: String) -> Res<()> {
     if s.busy.contains(&id) {
         return Err("stop the game first".into());
     }
-    s.launcher.uninstall(&id).map_err(err)
+    s.busy.start(&id)?;
+    let launcher = s.launcher.clone();
+    let project = id.clone();
+    let result = disk(move || launcher.uninstall(&project)).await;
+    s.busy.finish(&id);
+    result
 }
 
 #[derive(Serialize)]
@@ -243,32 +250,42 @@ struct AccountsView {
 }
 
 #[tauri::command]
-fn list_accounts(s: State<'_, App>) -> Res<AccountsView> {
-    let a = Accounts::load(&s.launcher.paths).map_err(err)?;
-    Ok(AccountsView { accounts: a.info(), microsoft_available: s.launcher.client_id().is_some() })
+async fn list_accounts(s: State<'_, App>) -> Res<AccountsView> {
+    let launcher = s.launcher.clone();
+    disk(move || Ok(AccountsView { accounts: Accounts::load(&launcher.paths)?.info(), microsoft_available: launcher.client_id().is_some() })).await
+}
+
+async fn edit_accounts(s: &App, edit: impl FnOnce(&mut Accounts) + Send + 'static) -> Res<()> {
+    let paths = s.launcher.paths.clone();
+    disk(move || {
+        static EDIT: Mutex<()> = Mutex::new(());
+        let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut a = Accounts::load(&paths)?;
+        edit(&mut a);
+        a.save(&paths)
+    })
+    .await
 }
 
 #[tauri::command]
-fn add_offline(s: State<'_, App>, name: String) -> Res<()> {
-    let mut a = Accounts::load(&s.launcher.paths).map_err(err)?;
-    a.upsert(accounts::offline(name.trim()).map_err(err)?);
-    a.save(&s.launcher.paths).map_err(err)
+async fn add_offline(s: State<'_, App>, name: String) -> Res<()> {
+    let account = accounts::offline(name.trim()).map_err(err)?;
+    edit_accounts(&s, move |a| a.upsert(account)).await
 }
 
 #[tauri::command]
-fn select_account(s: State<'_, App>, id: String) -> Res<()> {
-    let mut a = Accounts::load(&s.launcher.paths).map_err(err)?;
-    if a.accounts.iter().any(|x| x.id == id) {
-        a.active = Some(id);
-    }
-    a.save(&s.launcher.paths).map_err(err)
+async fn select_account(s: State<'_, App>, id: String) -> Res<()> {
+    edit_accounts(&s, move |a| {
+        if a.accounts.iter().any(|x| x.id == id) {
+            a.active = Some(id);
+        }
+    })
+    .await
 }
 
 #[tauri::command]
-fn remove_account(s: State<'_, App>, id: String) -> Res<()> {
-    let mut a = Accounts::load(&s.launcher.paths).map_err(err)?;
-    a.remove(&id);
-    a.save(&s.launcher.paths).map_err(err)
+async fn remove_account(s: State<'_, App>, id: String) -> Res<()> {
+    edit_accounts(&s, move |a| a.remove(&id)).await
 }
 
 #[tauri::command]
@@ -284,9 +301,7 @@ async fn ms_login_poll(s: State<'_, App>, device_code: String) -> Res<bool> {
     match accounts::ms_poll(&s.launcher.http, &cid, &device_code).await.map_err(err)? {
         None => Ok(false),
         Some(acc) => {
-            let mut a = Accounts::load(&s.launcher.paths).map_err(err)?;
-            a.upsert(acc);
-            a.save(&s.launcher.paths).map_err(err)?;
+            edit_accounts(&s, move |a| a.upsert(acc)).await?;
             Ok(true)
         }
     }
@@ -306,7 +321,7 @@ fn updater_info(s: State<'_, App>) -> UpdaterInfo {
     UpdaterInfo { available: s.updater, closes_app: cfg!(windows) }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: &'static str,
@@ -320,13 +335,19 @@ struct AppInfo {
 
 /// The version comes from the Cargo workspace, the one place it is set.
 #[tauri::command]
-fn app_info() -> AppInfo {
-    AppInfo {
-        version: env!("CARGO_PKG_VERSION"),
-        locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()),
-        format_locale: region::format_locale(),
-        number_symbols: region::number_symbols(),
-    }
+async fn app_info() -> Res<AppInfo> {
+    static INFO: OnceLock<AppInfo> = OnceLock::new();
+    disk(|| {
+        Ok(INFO
+            .get_or_init(|| AppInfo {
+                version: env!("CARGO_PKG_VERSION"),
+                locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()),
+                format_locale: region::format_locale(),
+                number_symbols: region::number_symbols(),
+            })
+            .clone())
+    })
+    .await
 }
 
 /// Reserves the app for installing an update; fails while a game or install runs.
@@ -347,9 +368,8 @@ fn end_app_update(s: State<'_, App>) {
 pub fn run() {
     #[cfg(feature = "updater-e2e")]
     updater_e2e::env_from_args();
-    let root = Paths::default_root();
-    let busy = Busy::with_lock_file(root.join("busy.lock"));
-    let launcher = Launcher::new(Paths::new(root));
+    let busy: LazyLock<Busy> = LazyLock::new(|| Busy::with_lock_file(Paths::default_root().join("busy.lock")));
+    let launcher: LazyLock<Launcher> = LazyLock::new(|| Launcher::new(Paths::new(Paths::default_root())));
     let context = tauri::generate_context!();
     // Release builds get `plugins.updater` (public key, endpoint) from the CI
     // config overlay; builds without it have no updater at all.
@@ -370,8 +390,8 @@ pub fn run() {
     if updater {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
-    builder
-        .manage(App { launcher, busy, updater })
+    if let Err(e) = builder
+        .manage(App { launcher, busy, updater, scanner: Default::default() })
         .setup(|_app| {
             #[cfg(feature = "updater-e2e")]
             updater_e2e::run(_app.handle().clone());
@@ -406,5 +426,8 @@ pub fn run() {
             end_app_update
         ])
         .run(context)
-        .expect("error while running EasyLauncher");
+    {
+        eprintln!("error while running EasyLauncher: {e}");
+        std::process::exit(1);
+    }
 }

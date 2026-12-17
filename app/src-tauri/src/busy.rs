@@ -35,6 +35,10 @@ enum Mode {
 }
 
 impl Busy {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Also coordinates with other EasyLauncher processes through the lock file at `path`.
     pub fn with_lock_file(path: PathBuf) -> Self {
         Busy { inner: Mutex::default(), lock_path: Some(path) }
@@ -61,7 +65,7 @@ impl Busy {
 
     /// Marks a project as busy. Fails while it already runs or an app update is in progress (in any launcher).
     pub fn start(&self, id: &str) -> Result<(), String> {
-        let mut b = self.inner.lock().unwrap();
+        let mut b = self.lock();
         if b.updating {
             return Err(UPDATING.into());
         }
@@ -76,23 +80,23 @@ impl Busy {
     }
 
     pub fn finish(&self, id: &str) {
-        let mut b = self.inner.lock().unwrap();
+        let mut b = self.lock();
         if b.projects.remove(id) && b.projects.is_empty() && !b.updating {
             b.held = None; // closing the file releases the shared lock
         }
     }
 
     pub fn contains(&self, id: &str) -> bool {
-        self.inner.lock().unwrap().projects.contains(id)
+        self.lock().projects.contains(id)
     }
 
     pub fn running(&self) -> Vec<String> {
-        self.inner.lock().unwrap().projects.iter().cloned().collect()
+        self.lock().projects.iter().cloned().collect()
     }
 
     /// Reserves the app for installing an update: only when nothing runs here or in another launcher.
     pub fn begin_update(&self) -> Result<(), String> {
-        let mut b = self.inner.lock().unwrap();
+        let mut b = self.lock();
         if !b.projects.is_empty() {
             return Err(IN_USE.into());
         }
@@ -106,9 +110,11 @@ impl Busy {
 
     /// Releases the reservation after a failed or cancelled update.
     pub fn end_update(&self) {
-        let mut b = self.inner.lock().unwrap();
-        b.updating = false;
-        b.held = None;
+        let mut b = self.lock();
+        if b.updating {
+            b.updating = false;
+            b.held = None;
+        }
     }
 }
 
@@ -209,5 +215,18 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
+    }
+
+    #[test]
+    fn a_poisoned_mutex_does_not_drop_the_busy_guard() {
+        let busy = Busy::default();
+        assert_eq!(busy.start("pack"), Ok(()));
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = busy.lock();
+            panic!("simulated task panic");
+        });
+        assert_eq!(busy.begin_update(), Err(IN_USE.into()));
+        busy.finish("pack");
+        assert_eq!(busy.begin_update(), Ok(()));
     }
 }

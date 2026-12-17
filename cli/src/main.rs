@@ -13,6 +13,7 @@ use easylauncher_core::download::to_url;
 use easylauncher_core::library::Launcher;
 use easylauncher_core::paths::Paths;
 use easylauncher_core::progress::{Event, Reporter};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -64,11 +65,14 @@ enum Cmd {
 }
 
 fn reporter() -> Reporter {
-    Arc::new(|e| match e {
-        Event::Stage { text } => eprintln!("==> {text}"),
-        Event::Log { text } => eprintln!("    {text}"),
-        Event::Game { line } => println!("{line}"),
-        Event::Progress { .. } => {}
+    Arc::new(|e| {
+        // Continue draining the game even when a piped consumer closes early.
+        let _ = match e {
+            Event::Stage { text } => writeln!(io::stderr(), "==> {text}"),
+            Event::Log { text } => writeln!(io::stderr(), "    {text}"),
+            Event::Game { line } => writeln!(io::stdout(), "{line}"),
+            Event::Progress { .. } => Ok(()),
+        };
     })
 }
 
@@ -82,11 +86,15 @@ async fn main() -> Result<()> {
         Cmd::Check { manifest } => {
             let l = Launcher::new(paths);
             let (pack, plan) = l.check(&to_url(&manifest)?).await?;
-            println!("{} {} → {}", pack.name, plan.from_version.as_deref().unwrap_or("(not installed)"), plan.to_version);
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            writeln!(out, "{} {} → {}", pack.name, plan.from_version.as_deref().unwrap_or("(not installed)"), plan.to_version)?;
             for op in &plan.ops {
-                println!("  {}", serde_json::to_string(op)?);
+                out.write_all(b"  ")?;
+                serde_json::to_writer(&mut out, op)?;
+                writeln!(out)?;
             }
-            println!("download: {} MB", plan.download_bytes / 1_000_000);
+            writeln!(out, "download: {} MB", plan.download_bytes / 1_000_000)?;
+            out.flush()?;
             Ok(())
         }
         Cmd::Play { manifest, offline, no_launch } => {
@@ -100,10 +108,7 @@ async fn main() -> Result<()> {
             }
             // Browser-only files: list them, wait for them in Downloads, retry.
             loop {
-                let res = if no_launch { l.update(&url, &r).await.map(|_| None) } else {
-                    let pack = l.fetch_pack(&url).await?;
-                    l.play(&url, &pack.id, &r).await.map(Some)
-                };
+                let res = if no_launch { l.update(&url, &r).await.map(|_| None) } else { l.play_url(&url, None, &r).await.map(Some) };
                 match res {
                     Ok(None) => return Ok(()),
                     Ok(Some(code)) => {
@@ -121,14 +126,15 @@ async fn main() -> Result<()> {
 }
 
 fn wait_for_downloads(paths: &Paths, need: &[easylauncher_core::manual::Missing]) -> anyhow::Result<()> {
-    use easylauncher_core::manual::{download_dirs, scan};
+    use easylauncher_core::manual::{download_dirs, Scanner};
+    let mut scanner = Scanner::default();
     let dirs = download_dirs();
     eprintln!("==> {} file(s) must be downloaded in a browser. Open these pages; waiting for the files in {:?}:", need.len(), dirs);
     for m in need {
         eprintln!("    {}  {}", m.name, m.page);
     }
     loop {
-        let found = scan(paths, &dirs, need)?;
+        let found = scanner.scan(paths, &dirs, need)?;
         if found.len() >= need.len() {
             eprintln!("==> all {} found", need.len());
             return Ok(());
@@ -136,4 +142,3 @@ fn wait_for_downloads(paths: &Paths, need: &[easylauncher_core::manual::Missing]
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
 }
-

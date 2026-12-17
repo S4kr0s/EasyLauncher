@@ -6,4 +6,4 @@ export const REPO = "https://github.com/S4kr0s/EasyLauncher";
 export const LICENSE_URL = `${REPO}/blob/main/LICENSE`;
 
 /** Filled from the shell at start (the Cargo workspace version). */
-export const info = { version: "" };
+export { info } from "./system.svelte";

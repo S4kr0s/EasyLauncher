@@ -2,6 +2,8 @@
 // Numbers and sizes are formatted for the full system locale (so fr and ja get
 // their own separators). Messages from the core (errors) stay English.
 
+import { region } from "./system.svelte";
+
 type Plural = { one: string; other: string };
 type Entry = string | Plural;
 
@@ -379,8 +381,7 @@ const de: Record<Key, Entry> = {
 
 export const dictionaries = { en, de } as Record<"en" | "de", Record<Key, Entry>>;
 
-let locale = "en";
-let lang: "en" | "de" = "en";
+const formats = new Map<number | undefined, Intl.NumberFormat>();
 
 const canonical = (tag: string | null | undefined) => {
   try {
@@ -392,23 +393,25 @@ const canonical = (tag: string | null | undefined) => {
 
 /** The user's own decimal and grouping symbols (system settings), when they override the format locale's. */
 export type NumberSymbols = { decimal: string; group: string };
-let own: NumberSymbols | null = null;
+
 
 /** Sets the system locale (a BCP 47 tag such as "de-DE" or "fr-FR"): `tag` picks the language,
  * `format` (the regional format, when it differs) formats numbers. */
 export function setLocale(tag: string, format?: string | null, symbols?: NumberSymbols | null) {
   const language = canonical(tag) ?? "en";
-  locale = canonical(format) ?? language;
-  own = symbols ?? null;
-  lang = language.toLowerCase().startsWith("de") ? "de" : "en";
-  document.documentElement.lang = lang;
+  formats.clear();
+  region.locale = canonical(format) ?? language;
+  region.own = symbols ?? null;
+  region.lang = language.toLowerCase().startsWith("de") ? "de" : "en";
+  document.documentElement.lang = region.lang;
 }
-export const currentLang = () => lang;
-export const currentLocale = () => locale;
+export const currentLang = () => region.lang;
+export const currentLocale = () => region.locale;
 
 type Params = Record<string, string | number>;
 
 export function t(key: Key, params: Params = {}): string {
+  const { lang } = region;
   let entry = dictionaries[lang][key] ?? en[key];
   if (typeof entry !== "string") {
     const n = Number(params.n ?? params.count ?? 0);
@@ -420,8 +423,12 @@ export function t(key: Key, params: Params = {}): string {
 }
 
 export function num(n: number, digits?: number): string {
-  const opts = digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits };
-  const f = new Intl.NumberFormat(locale, opts);
+  const { locale, own } = region;
+  let f = formats.get(digits);
+  if (!f) {
+    f = new Intl.NumberFormat(locale, digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    formats.set(digits, f);
+  }
   if (!own) return f.format(n);
   const o = own;
   return f.formatToParts(n).map((p) => (p.type === "decimal" ? o.decimal : p.type === "group" ? o.group : p.value)).join("");

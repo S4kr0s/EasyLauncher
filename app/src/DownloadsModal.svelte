@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import Modal from "./Modal.svelte";
+  import { onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { api, type Missing } from "./lib/api";
   import { t, size } from "./lib/i18n";
@@ -11,31 +12,39 @@
   let found = $state<string[]>([]);
   let opened = $state<string[]>([]);
   let note = $state<string | null>(null);
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let timer: ReturnType<typeof setTimeout>;
+  let scanning = false;
+  let disposed = false;
   let finished = false;
 
   const left = $derived(items.filter((i) => !found.includes(i.sha1)));
   const toOpen = $derived(left.filter((i) => !opened.includes(i.sha1)));
 
   function check(nowFound: string[]) {
+    if (disposed || finished) return;
     found = [...new Set([...found, ...nowFound])];
-    if (!finished && found.length >= new Set(items.map((i) => i.sha1)).size) {
+    if (!left.length) {
       finished = true;
-      if (timer) clearInterval(timer);
-      setTimeout(onDone, 600);
+      clearTimeout(timer);
+      timer = setTimeout(onDone, 600);
     }
   }
 
   async function scan() {
+    if (disposed || finished || scanning || document.hidden) return;
+    scanning = true;
     try {
       check(await api.scanDownloads(left));
     } catch (e) {
       note = String(e);
+    } finally {
+      scanning = false;
+      if (!disposed && !finished && !document.hidden) timer = setTimeout(scan, 2000);
     }
   }
 
   function openOne(i: Missing) {
-    api.openUrl(i.page);
+    api.openUrl(i.page).catch((e) => { note = String(e); });
     if (!opened.includes(i.sha1)) opened = [...opened, i.sha1];
   }
 
@@ -56,14 +65,22 @@
   }
 
   onMount(() => {
+    function visibility() {
+      if (finished) return;
+      clearTimeout(timer);
+      if (!document.hidden) scan();
+    }
+    document.addEventListener("visibilitychange", visibility);
     scan();
-    timer = setInterval(scan, 2000);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   });
-  onDestroy(() => timer && clearInterval(timer));
 </script>
 
-<div class="scrim" role="presentation">
-  <div class="modal wide" role="dialog" aria-label={t("downloads.label")}>
+<Modal label={t("downloads.label")} wide>
     <h2>{t("downloads.title", { n: items.length })}</h2>
     <p class="lead">{t("downloads.lead")}</p>
 
@@ -92,7 +109,7 @@
     {#if note}<p class="error">{note}</p>{/if}
     <div class="row end">
       <button class="ghost" onclick={onCancel}>{t("downloads.cancel")}</button>
-      <button onclick={choose}>{t("downloads.choose")}</button>
+      <button onclick={() => choose().catch((e) => (note = String(e)))}>{t("downloads.choose")}</button>
       {#if toOpen.length}
         <button class="primary" onclick={openBatch}>
           {toOpen.length > BATCH ? t("downloads.openBatchOf", { count: BATCH, total: toOpen.length }) : t("downloads.openBatch", { count: toOpen.length })}
@@ -101,11 +118,9 @@
         <span class="hint">{t("downloads.waiting")}</span>
       {/if}
     </div>
-  </div>
-</div>
+</Modal>
 
 <style>
-  .wide { width: min(640px, 92vw); }
   .lead { line-height: 1.5; margin: 0 0 14px; color: var(--ink); }
   .progress { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
   .bar { flex: 1; height: 6px; background: var(--track); border-radius: var(--radius-pill); overflow: hidden; }

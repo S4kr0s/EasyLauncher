@@ -6,18 +6,19 @@
 //! lives in docs/DESIGN.md.
 
 use crate::download::{resolve, run_jobs, Http, Job};
-use crate::hash::sha1_file;
 use crate::manifest::{ExtraFiles, FileEntry, Pack, Policy};
-use crate::paths::{safe_join, Paths};
+use crate::paths::{checked_join, reject_link, rel_path, safe_join, Paths};
 use crate::progress::{log, stage, Reporter};
+use crate::{fs_util, hash};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 pub const STATE_DIR: &str = ".easylauncher";
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
     #[serde(default)]
@@ -46,21 +47,18 @@ pub fn state_path(inst: &Path) -> PathBuf {
     inst.join(STATE_DIR).join("state.json")
 }
 
+static STATES: fs_util::Cache<State> = fs_util::Cache::new();
+
 pub fn load_state(inst: &Path) -> Result<State> {
-    match std::fs::read(state_path(inst)) {
-        Ok(b) => Ok(serde_json::from_slice(&b).context("reading instance state")?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
-        Err(e) => Err(e.into()),
-    }
+    reject_link(inst)?;
+    reject_link(&inst.join(STATE_DIR))?;
+    STATES.read(&state_path(inst), State::default)
 }
 
 pub fn save_state(inst: &Path, s: &State) -> Result<()> {
-    let p = state_path(inst);
-    std::fs::create_dir_all(p.parent().unwrap())?;
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(s)?)?;
-    std::fs::rename(&tmp, &p)?;
-    Ok(())
+    reject_link(inst)?;
+    reject_link(&inst.join(STATE_DIR))?;
+    STATES.save(&state_path(inst), s)
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -122,11 +120,8 @@ impl Plan {
     }
 }
 
-fn active_entries<'a>(pack: &'a Pack, state: &State) -> Vec<&'a FileEntry> {
-    pack.files
-        .iter()
-        .filter(|f| !(f.optional && state.disabled_optional.contains(&f.path)))
-        .collect()
+fn active_entries<'a>(pack: &'a Pack, disabled: &'a BTreeSet<String>) -> impl Iterator<Item = &'a FileEntry> {
+    pack.files.iter().filter(|f| !(f.optional && disabled.contains(&f.path)))
 }
 
 /// Computes what a sync would do. Reads (hashes) local files; writes nothing.
@@ -134,38 +129,56 @@ pub fn plan(paths: &Paths, pack: &Pack, inst: &Path, state: &State) -> Result<Pl
     pack.validate()?;
     let mut ops = Vec::new();
     let mut download_bytes = 0u64;
-    let active = active_entries(pack, state);
-    let active_paths: HashSet<&str> = active.iter().map(|f| f.path.as_str()).collect();
-
-    for e in &active {
+    reject_link(inst)?;
+    let mut active_paths = HashSet::with_capacity(pack.files.len());
+    let mut parents = HashSet::new();
+    for e in active_entries(pack, &state.disabled_optional) {
+        active_paths.insert(e.path.as_str());
         let target = safe_join(inst, &e.path)?;
+        for dir in target.ancestors().skip(1).take_while(|d| *d != inst) {
+            if parents.contains(dir) {
+                break;
+            }
+            reject_link(dir)?;
+            parents.insert(dir.to_owned());
+        }
         if e.policy == Policy::Keys {
-            let old = std::fs::read_to_string(&target).unwrap_or_default();
+            reject_link(&target)?;
+            let old = fs_util::optional_text(&target)?;
             let new = crate::keys::merge(&old, e.separator.as_deref().unwrap_or(":"), &e.defaults, &e.force);
             if new != old || !state.files.contains_key(&e.path) {
                 ops.push(Op::MergeKeys { path: e.path.clone() });
             }
             continue;
         }
-        let want = e.sha1.as_deref().unwrap();
-        let local = sha1_file(&target)?;
-        let prev = state.files.get(&e.path).and_then(|i| i.sha1.clone());
+        let want = e.sha1.as_deref().context("missing file hash")?;
+        let prev = state.files.get(&e.path).and_then(|i| i.sha1.as_deref());
+        let local = match target.symlink_metadata() {
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+            Ok(m) if !m.is_file() => anyhow::bail!("{} is not a file", target.display()),
+            // A size mismatch proves a difference from the new version only.
+            // Still hash when the old version could match (config/backup policy).
+            Ok(m) if e.size.is_some_and(|n| n != m.len()) && prev.is_none_or(|p| p.eq_ignore_ascii_case(want)) => Some(String::new()),
+            Ok(_) if prev.is_some_and(|p| !p.eq_ignore_ascii_case(want)) => hash::sha1_file(&target)?,
+            Ok(m) => hash::verified_hash(&target, &m)?,
+        };
         let op = match &local {
             Some(l) if l.eq_ignore_ascii_case(want) => None,
             None => Some(Op::Install { path: e.path.clone() }),
             Some(l) => {
-                let untouched = prev.as_deref().map(|p| p.eq_ignore_ascii_case(l)).unwrap_or(false);
+                let untouched = prev.is_some_and(|p| p.eq_ignore_ascii_case(l));
                 Some(match e.policy {
                     Policy::Managed => Op::Update { path: e.path.clone(), backup: !untouched },
                     Policy::Config if untouched => Op::Update { path: e.path.clone(), backup: false },
                     Policy::Config | Policy::Seed => Op::KeepPlayer { path: e.path.clone() },
-                    Policy::Keys => unreachable!(),
+                    Policy::Keys => anyhow::bail!("invalid key operation"),
                 })
             }
         };
         if let Some(op) = op {
-            if matches!(op, Op::Install { .. } | Op::Update { .. }) && !paths.object(want).exists() {
-                download_bytes += e.size.unwrap_or(0);
+            if matches!(op, Op::Install { .. } | Op::Update { .. }) && !paths.object(want)?.try_exists()? {
+                download_bytes = download_bytes.checked_add(e.size.unwrap_or(0)).context("download size overflow")?;
             }
             ops.push(op);
         }
@@ -175,8 +188,11 @@ pub fn plan(paths: &Paths, pack: &Pack, inst: &Path, state: &State) -> Result<Pl
         if active_paths.contains(path.as_str()) {
             continue;
         }
-        let target = safe_join(inst, path)?;
-        let local = sha1_file(&target)?;
+        let target = checked_join(inst, path)?;
+        let local = match prev.policy {
+            Policy::Managed | Policy::Config => hash::sha1_file(&target)?,
+            _ => None,
+        };
         let untouched = match (&local, &prev.sha1) {
             (Some(l), Some(p)) => l.eq_ignore_ascii_case(p),
             _ => false,
@@ -191,23 +207,24 @@ pub fn plan(paths: &Paths, pack: &Pack, inst: &Path, state: &State) -> Result<Pl
 
     let known = |p: &str| active_paths.contains(p) || state.files.contains_key(p);
     for dir in &pack.sync.managed_dirs {
-        let root = safe_join(inst, dir)?;
+        if pack.sync.extra_files == ExtraFiles::Keep && state.disabled_extras.is_empty() {
+            break;
+        }
+        let root = checked_join(inst, dir)?;
         if !root.is_dir() {
             continue;
         }
-        for ent in walkdir::WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        for ent in walkdir::WalkDir::new(&root) {
+            let ent = ent?;
             if !ent.file_type().is_file() {
                 continue;
             }
-            let rel = rel_path(inst, ent.path());
+            let rel = rel_path(inst, ent.path())?;
             if known(&rel) {
                 continue;
             }
             if let Some(base) = rel.strip_suffix(".disabled") {
-                if state.disabled_extras.contains(base)
-                    && pack.sync.extra_files == ExtraFiles::Keep
-                    && !known(base)
-                    && !safe_join(inst, base)?.exists()
+                if state.disabled_extras.contains(base) && pack.sync.extra_files == ExtraFiles::Keep && !known(base) && !checked_join(inst, base)?.exists()
                 {
                     ops.push(Op::RestoreExtra { path: base.to_string() });
                 }
@@ -224,39 +241,31 @@ pub fn plan(paths: &Paths, pack: &Pack, inst: &Path, state: &State) -> Result<Pl
     Ok(Plan { ops, download_bytes, from_version: state.version.clone(), to_version: pack.version.clone() })
 }
 
-fn rel_path(base: &Path, p: &Path) -> String {
-    p.strip_prefix(base)
-        .unwrap_or(p)
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
+type Entries = HashMap<String, usize>;
+
+fn entry<'a>(pack: &'a Pack, entries: &Entries, path: &str) -> Result<&'a FileEntry> {
+    entries.get(path).and_then(|i| pack.files.get(*i)).with_context(|| format!("unknown plan entry {path}"))
 }
 
 /// Executes a plan: downloads missing objects, applies file operations, and
 /// records the new state.
-pub async fn apply(
-    http: &Http,
-    paths: &Paths,
-    pack: &Pack,
-    manifest_url: &str,
-    inst: &Path,
-    plan: &Plan,
-    r: &Reporter,
-) -> Result<State> {
-    let by_path: BTreeMap<&str, &FileEntry> = pack.files.iter().map(|f| (f.path.as_str(), f)).collect();
-
+pub async fn apply(http: &Http, paths: &Paths, pack: &Pack, manifest_url: &str, inst: &Path, plan: &Plan, r: &Reporter) -> Result<State> {
+    pack.validate()?;
+    let by_path: Entries = pack.files.iter().enumerate().map(|(i, f)| (f.path.clone(), i)).collect();
     let mut seen = HashSet::new();
     let mut jobs = Vec::new();
     for op in &plan.ops {
+        if matches!(op, Op::MergeKeys { .. }) {
+            anyhow::ensure!(entry(pack, &by_path, op.path())?.policy == Policy::Keys, "invalid keys operation");
+        }
         if let Op::Install { path } | Op::Update { path, .. } = op {
-            let e = by_path[path.as_str()];
-            let sha = e.sha1.clone().unwrap();
+            let e = entry(pack, &by_path, path)?;
+            let sha = e.sha1.as_deref().context("missing file hash")?.to_ascii_lowercase();
             if !seen.insert(sha.clone()) {
                 continue;
             }
             let urls = e.urls.iter().map(|u| resolve(manifest_url, u)).collect::<Result<Vec<_>>>()?;
-            jobs.push(Job { urls, dest: paths.object(&sha), sha1: Some(sha), size: e.size });
+            jobs.push(Job { urls, dest: paths.object(&sha)?, sha1: Some(sha), size: e.size });
         }
     }
     if !jobs.is_empty() {
@@ -270,34 +279,42 @@ pub async fn apply(
     let inst = inst.to_path_buf();
     let plan = plan.clone();
     let r2 = r.clone();
-    tokio::task::spawn_blocking(move || apply_ops(&paths, &pack, &inst, &plan, &r2)).await?
+    tokio::task::spawn_blocking(move || apply_ops(&paths, &pack, &inst, &plan, &r2, by_path)).await?
 }
 
-fn apply_ops(paths: &Paths, pack: &Pack, inst: &Path, plan: &Plan, r: &Reporter) -> Result<State> {
+fn apply_ops(paths: &Paths, pack: &Pack, inst: &Path, plan: &Plan, r: &Reporter, by_path: Entries) -> Result<State> {
     let mut state = load_state(inst)?;
-    let by_path: BTreeMap<&str, &FileEntry> = pack.files.iter().map(|f| (f.path.as_str(), f)).collect();
-    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S-%f").to_string();
     let backup_root = inst.join(STATE_DIR).join("backup").join(stamp);
     let backup = |rel: &str| -> Result<()> {
-        let src = safe_join(inst, rel)?;
-        let dst = backup_root.join(rel);
-        std::fs::create_dir_all(dst.parent().unwrap())?;
+        let src = checked_join(inst, rel)?;
+        reject_link(&inst.join(STATE_DIR).join("backup"))?;
+        let dst = checked_join(&backup_root, rel)?;
+        fs_util::parent(&dst)?;
         std::fs::rename(&src, &dst).or_else(|_| std::fs::copy(&src, &dst).and_then(|_| std::fs::remove_file(&src)))?;
         Ok(())
     };
 
     for op in &plan.ops {
-        let target = safe_join(inst, op.path())?;
+        let target = checked_join(inst, op.path())?;
+        // Downloads can take minutes. Never overwrite an edit made after planning.
+        if matches!(op, Op::Update { backup: false, .. } | Op::Remove { backup: false, .. }) {
+            let hash = hash::sha1_file(&target)?;
+            let previous = state.files.get(op.path()).and_then(|f| f.sha1.as_deref());
+            anyhow::ensure!(hash.as_deref().zip(previous).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)), "{} changed during update, retry", op.path());
+        } else if matches!(op, Op::Install { .. } | Op::RestoreExtra { .. }) {
+            anyhow::ensure!(!target.try_exists()?, "{} appeared during update, retry", op.path());
+        }
         match op {
             Op::Install { path } | Op::Update { path, .. } => {
                 if let Op::Update { backup: true, .. } = op {
                     backup(path)?;
                     log(r, format!("Backed up your changes to {path}"));
                 }
-                let e = by_path[path.as_str()];
-                let sha = e.sha1.as_deref().unwrap();
-                place(&paths.object(sha), &target)?;
-                state.files.insert(path.clone(), Installed { sha1: Some(sha.to_lowercase()), policy: e.policy });
+                let e = entry(pack, &by_path, path)?;
+                let sha = e.sha1.as_deref().context("missing file hash")?.to_ascii_lowercase();
+                fs_util::copy(&paths.object(&sha)?, &target)?;
+                state.files.insert(path.clone(), Installed { sha1: Some(sha), policy: e.policy });
                 state.disabled_extras.remove(path);
             }
             Op::KeepPlayer { path } => log(r, format!("Kept your version of {path}")),
@@ -313,18 +330,18 @@ fn apply_ops(paths: &Paths, pack: &Pack, inst: &Path, plan: &Plan, r: &Reporter)
                 state.files.remove(path);
             }
             Op::MergeKeys { path } => {
-                let e = by_path[path.as_str()];
-                let old = std::fs::read_to_string(&target).unwrap_or_default();
+                let e = entry(pack, &by_path, path)?;
+                let old = fs_util::optional_text(&target)?;
                 let new = crate::keys::merge(&old, e.separator.as_deref().unwrap_or(":"), &e.defaults, &e.force);
                 if new != old {
-                    std::fs::create_dir_all(target.parent().unwrap())?;
-                    std::fs::write(&target, new)?;
+                    fs_util::atomic(&target, |out| Ok(out.write_all(new.as_bytes())?))?;
                 }
                 state.files.insert(path.clone(), Installed { sha1: None, policy: Policy::Keys });
             }
             Op::DisableExtra { path } => {
                 let mut d = target.clone().into_os_string();
                 d.push(".disabled");
+                anyhow::ensure!(!Path::new(&d).try_exists()?, "disabled file already exists for {path}");
                 std::fs::rename(&target, PathBuf::from(d))?;
                 state.disabled_extras.insert(path.clone());
                 log(r, format!("Disabled {path} (not part of the pack)"));
@@ -343,8 +360,9 @@ fn apply_ops(paths: &Paths, pack: &Pack, inst: &Path, plan: &Plan, r: &Reporter)
     }
 
     // Files that were already correct still need a state record.
-    for e in active_entries(pack, &state.clone()) {
-        if e.policy != Policy::Keys && !plan.ops.iter().any(|o| o.path() == e.path) {
+    let touched: HashSet<_> = plan.ops.iter().map(Op::path).collect();
+    for e in active_entries(pack, &state.disabled_optional) {
+        if e.policy != Policy::Keys && !touched.contains(e.path.as_str()) {
             state.files.insert(e.path.clone(), Installed { sha1: e.sha1.as_ref().map(|s| s.to_lowercase()), policy: e.policy });
         }
     }
@@ -354,30 +372,28 @@ fn apply_ops(paths: &Paths, pack: &Pack, inst: &Path, plan: &Plan, r: &Reporter)
     Ok(state)
 }
 
-/// Copies a cached object into place via a temp file + rename.
-fn place(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst.parent().unwrap())?;
-    let mut tmp = dst.as_os_str().to_owned();
-    tmp.push(".easylauncher-tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::copy(src, &tmp).with_context(|| format!("copying {}", src.display()))?;
-    std::fs::rename(&tmp, dst)?;
-    Ok(())
-}
-
 /// Plan + apply in one call.
 pub async fn sync(http: &Http, paths: &Paths, pack: &Pack, manifest_url: &str, inst: &Path, r: &Reporter) -> Result<(Plan, State)> {
     stage(r, "Checking files");
     let (p2, pk, i2) = (paths.clone(), pack.clone(), inst.to_path_buf());
-    let plan = tokio::task::spawn_blocking(move || {
+    let (plan, need, st) = tokio::task::spawn_blocking(move || {
         let st = load_state(&i2)?;
-        plan(&p2, &pk, &i2, &st)
+        let plan = plan(&p2, &pk, &i2, &st)?;
+        let need = crate::manual::missing(&p2, &pk, &plan);
+        Ok::<_, anyhow::Error>((plan, need, st))
     })
     .await??;
-    let need = crate::manual::missing(paths, pack, &plan);
     if !need.is_empty() {
         return Err(crate::manual::NeedsDownloads(need).into());
     }
+    if plan.ops.is_empty()
+        && plan.is_noop()
+        && st.pack_id == pack.id
+        && active_entries(pack, &st.disabled_optional).all(|e| st.files.get(&e.path).is_some_and(|f| f.policy == e.policy && f.sha1 == e.sha1))
+    {
+        return Ok((plan, st));
+    }
+    drop(st);
     let state = apply(http, paths, pack, manifest_url, inst, &plan, r).await?;
     Ok((plan, state))
 }

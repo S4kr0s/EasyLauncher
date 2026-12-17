@@ -13,14 +13,16 @@ pub fn format_locale() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn international() -> Option<String> {
+fn international() -> Option<&'static str> {
+    static DATA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DATA.get_or_init(read_international).as_deref()
+}
+
+#[cfg(windows)]
+fn read_international() -> Option<String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Control Panel\International"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
+    let out = std::process::Command::new("reg").args(["query", r"HKCU\Control Panel\International"]).creation_flags(CREATE_NO_WINDOW).output().ok()?;
     // reg.exe writes redirected output in the OEM code page (437, 850, 866 …), not UTF-8.
     out.status.success().then(|| oem_text(&out.stdout)).flatten()
 }
@@ -52,12 +54,12 @@ fn decode_code_page(code_page: u32, bytes: &[u8]) -> Option<String> {
     }
     let mut wide = vec![0u16; n as usize];
     let n = unsafe { MultiByteToWideChar(code_page, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), n) };
-    (n > 0).then(|| String::from_utf16_lossy(&wide[..n as usize]))
+    (n > 0).then(|| String::from_utf16_lossy(&wide))
 }
 
 #[cfg(windows)]
 pub fn format_locale() -> Option<String> {
-    reg_locale(&international()?)
+    reg_locale(international()?)
 }
 
 /// The user's own decimal and grouping symbols, which can differ from the format locale's
@@ -65,7 +67,7 @@ pub fn format_locale() -> Option<String> {
 #[cfg(windows)]
 pub fn number_symbols() -> Option<NumberSymbols> {
     let out = international()?;
-    symbols(reg_value(&out, "sDecimal")?, reg_group(&out)?)
+    symbols(reg_value(out, "sDecimal")?, reg_group(out)?)
 }
 
 /// The grouping separator, or none when digit grouping is off ("Digit grouping: 123456789" sets sGrouping to 0).
@@ -97,7 +99,7 @@ pub fn number_symbols() -> Option<NumberSymbols> {
     None
 }
 
-#[derive(serde::Serialize, Debug, PartialEq)]
+#[derive(Clone, serde::Serialize, Debug, PartialEq)]
 pub struct NumberSymbols {
     pub decimal: String,
     pub group: String,
@@ -133,11 +135,11 @@ fn icu_symbol(s: &str, key: u32) -> Option<String> {
 fn unescape(v: &str) -> Option<String> {
     let mut out = String::new();
     let mut rest = v;
-    while let Some(i) = rest.find("\\U") {
-        out.push_str(&rest[..i]);
-        let hex = rest.get(i + 2..i + 6)?;
+    while let Some((head, tail)) = rest.split_once("\\U") {
+        out.push_str(head);
+        let (hex, next) = tail.split_at_checked(4)?;
         out.push(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?);
-        rest = &rest[i + 6..];
+        rest = next;
     }
     out.push_str(rest);
     Some(out)
@@ -149,8 +151,8 @@ fn apple_locale(s: &str) -> Option<String> {
     let (base, ext) = s.trim().split_once('@').unwrap_or((s.trim(), ""));
     let mut parts: Vec<String> = base.split('_').map(str::to_string).collect();
     let rg = ext.split(';').find_map(|kv| kv.strip_prefix("rg="));
-    if let Some(region) = rg.filter(|r| r.len() >= 2 && r.is_char_boundary(2) && r[..2].chars().all(|c| c.is_ascii_alphabetic())) {
-        let region = region[..2].to_ascii_uppercase();
+    if let Some(region) = rg.and_then(|r| r.get(..2)).filter(|r| r.chars().all(|c| c.is_ascii_alphabetic())) {
+        let region = region.to_ascii_uppercase();
         match parts.last() {
             Some(last) if parts.len() > 1 && last.len() == 2 && last.chars().all(|c| c.is_ascii_alphabetic()) => *parts.last_mut()? = region,
             _ => parts.push(region),

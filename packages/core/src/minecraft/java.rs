@@ -2,11 +2,13 @@
 //! official launcher uses), installed per component and platform.
 
 use crate::download::{run_jobs, Http, Job};
-use crate::paths::Paths;
+use crate::fs_util;
+use crate::paths::{checked_join, component as path_component, Paths};
 use crate::progress::{stage, Reporter};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const ALL: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
@@ -83,7 +85,7 @@ pub async fn ensure(http: &Http, paths: &Paths, component: Option<&str>, major: 
     let marker_dir = paths.runtimes();
     // Fast path: an installed runtime for this component/major.
     let installed_name = component.map(|c| c.to_string()).unwrap_or_else(|| format!("java-{major}"));
-    let home = marker_dir.join(&installed_name).join(plat);
+    let home = checked_join(&marker_dir, &format!("{}/{plat}", path_component(&installed_name)?))?;
     if home.join(".installed").exists() && java_bin(&home).exists() {
         return Ok(java_bin(&home));
     }
@@ -93,12 +95,7 @@ pub async fn ensure(http: &Http, paths: &Paths, component: Option<&str>, major: 
     let comps = all.get(plat).ok_or_else(|| anyhow!("no Java builds for platform {plat}"))?;
     let entry = component
         .and_then(|c| comps.get(c).and_then(|v| v.first()))
-        .or_else(|| {
-            comps
-                .values()
-                .filter_map(|v| v.first())
-                .find(|e| major_of(&e.version.name) == Some(major))
-        });
+        .or_else(|| comps.values().filter_map(|v| v.first()).find(|e| major_of(&e.version.name) == Some(major)));
     let Some(entry) = entry else {
         if plat == "mac-os-arm64" {
             // Mojang ships some old runtimes for Intel only; Rosetta runs them.
@@ -108,49 +105,75 @@ pub async fn ensure(http: &Http, paths: &Paths, component: Option<&str>, major: 
     };
     let manifest: RuntimeManifest = http.json(&entry.manifest.url).await?;
 
-    let mut jobs = Vec::new();
-    let mut links = Vec::new();
-    let mut execs = Vec::new();
-    for (p, f) in &manifest.files {
-        let dest = home.join(p);
-        match f.kind.as_str() {
-            "directory" => std::fs::create_dir_all(&dest)?,
-            "file" => {
-                let raw = f.downloads.as_ref().and_then(|d| d.get("raw")).ok_or_else(|| anyhow!("runtime file {p} has no download"))?;
-                jobs.push(Job { urls: vec![raw.url.clone()], dest: dest.clone(), sha1: Some(raw.sha1.clone()), size: Some(raw.size) });
-                if f.executable {
-                    execs.push(dest);
+    let root = home.clone();
+    let (jobs, execs, links) = tokio::task::spawn_blocking(move || {
+        let mut jobs = Vec::new();
+        let mut links = Vec::new();
+        let mut execs = Vec::new();
+        for (p, f) in &manifest.files {
+            let dest = if f.kind == "link" {
+                let path = crate::paths::safe_join(&root, p)?;
+                for parent in path.ancestors().skip(1).take_while(|d| *d != root) {
+                    crate::paths::reject_link(parent)?;
                 }
-            }
-            "link" => {
-                if let Some(t) = &f.target {
+                path
+            } else {
+                checked_join(&root, p)?
+            };
+            match f.kind.as_str() {
+                "directory" => std::fs::create_dir_all(&dest)?,
+                "file" => {
+                    let raw = f.downloads.as_ref().and_then(|d| d.get("raw")).ok_or_else(|| anyhow!("runtime file {p} has no download"))?;
+                    jobs.push(Job { urls: vec![raw.url.clone()], dest: dest.clone(), sha1: Some(raw.sha1.clone()), size: Some(raw.size) });
+                    if f.executable {
+                        execs.push(dest);
+                    }
+                }
+                "link" => {
+                    let t = f.target.as_ref().context("runtime link missing target")?;
+                    let mut depth = Path::new(p).components().count().saturating_sub(1);
+                    for part in Path::new(t).components() {
+                        use std::path::Component;
+                        match part {
+                            Component::Normal(_) => depth += 1,
+                            Component::CurDir => {}
+                            Component::ParentDir if depth > 0 => depth -= 1,
+                            _ => bail!("runtime link escapes its home"),
+                        }
+                    }
                     links.push((dest, t.clone()));
                 }
+                _ => bail!("invalid runtime entry {p}"),
             }
-            _ => {}
         }
-    }
+        Ok::<_, anyhow::Error>((jobs, execs, links))
+    })
+    .await??;
     run_jobs(http, jobs, r).await.context("downloading Java")?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for e in execs {
-            std::fs::set_permissions(&e, std::fs::Permissions::from_mode(0o755))?;
-        }
-        for (dest, target) in links {
-            let _ = std::fs::remove_file(&dest);
-            if let Some(p) = dest.parent() {
-                std::fs::create_dir_all(p)?;
+    let version = entry.version.name.clone();
+    tokio::task::spawn_blocking(move || {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for e in execs {
+                std::fs::set_permissions(&e, std::fs::Permissions::from_mode(0o755))?;
             }
-            std::os::unix::fs::symlink(target, &dest)?;
+            for (dest, target) in links {
+                let _ = std::fs::remove_file(&dest);
+                if let Some(p) = dest.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                std::os::unix::fs::symlink(target, &dest)?;
+            }
         }
-    }
-    #[cfg(not(unix))]
-    let _ = (execs, links);
-    std::fs::write(home.join(".installed"), &entry.version.name)?;
-    let bin = java_bin(&home);
-    if !bin.exists() {
-        bail!("Java installed but {} is missing", bin.display());
-    }
-    Ok(bin)
+        #[cfg(not(unix))]
+        let _ = (execs, links);
+        let bin = java_bin(&home);
+        if !bin.is_file() {
+            bail!("Java installed but {} is missing", bin.display());
+        }
+        fs_util::atomic(&home.join(".installed"), |out| Ok(out.write_all(version.as_bytes())?))?;
+        Ok(bin)
+    })
+    .await?
 }

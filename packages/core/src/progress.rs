@@ -10,7 +10,7 @@ pub enum Event {
     Progress { done: u64, total: u64 },
     /// A human-readable log line.
     Log { text: String },
-    /// A line of game output.
+    /// One or more newline-separated lines of game output.
     Game { line: String },
 }
 

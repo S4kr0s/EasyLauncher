@@ -8,8 +8,14 @@
 use crate::manifest::{FileEntry, Pack};
 use crate::paths::Paths;
 use crate::sync::{Op, Plan};
+use crate::{
+    fs_util::{self, Stamp},
+    hash,
+};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -36,17 +42,24 @@ impl std::fmt::Display for NeedsDownloads {
 impl std::error::Error for NeedsDownloads {}
 
 fn have(paths: &Paths, sha1: &str, size: u64) -> bool {
-    std::fs::metadata(paths.object(sha1)).map(|m| m.len() == size).unwrap_or(false)
+    let Ok(path) = paths.object(sha1) else { return false };
+    let Ok(meta) = path.metadata() else { return false };
+    meta.is_file() && meta.len() == size && hash::verified_hash(&path, &meta).ok().flatten().as_deref() == Some(sha1)
 }
 
 /// Browser-only files that the plan needs and the object cache doesn't have.
 pub fn missing(paths: &Paths, pack: &Pack, plan: &Plan) -> Vec<Missing> {
-    let mut out: Vec<Missing> = Vec::new();
+    let by_path: HashMap<_, _> = pack.files.iter().filter(|e| e.manual.is_some()).map(|e| (&e.path, e)).collect();
+    if by_path.is_empty() {
+        return vec![];
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
     for op in &plan.ops {
         let (Op::Install { path } | Op::Update { path, .. }) = op else { continue };
-        let Some(e) = pack.files.iter().find(|f| &f.path == path) else { continue };
+        let Some(e) = by_path.get(path) else { continue };
         if let Some(m) = manual_of(e) {
-            if !have(paths, &m.sha1, m.size) && !out.iter().any(|o| o.sha1 == m.sha1) {
+            if seen.insert(m.sha1.clone()) && !have(paths, &m.sha1, m.size) {
                 out.push(m);
             }
         }
@@ -81,50 +94,103 @@ pub fn download_dirs() -> Vec<PathBuf> {
 /// match into the object cache. Returns the sha1s that are now available.
 /// Only files whose size matches are hashed, so this is cheap to call often.
 pub fn scan(paths: &Paths, dirs: &[PathBuf], wanted: &[Missing]) -> Result<Vec<String>> {
-    let mut found = Vec::new();
-    for w in wanted {
-        if have(paths, &w.sha1, w.size) {
-            found.push(w.sha1.clone());
-        }
-    }
-    for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else { continue };
-        for entry in rd.flatten() {
-            if found.len() == wanted.len() {
-                return Ok(found);
-            }
-            let Ok(meta) = entry.metadata() else { continue };
-            if !meta.is_file() {
-                continue;
-            }
-            if !wanted.iter().any(|w| w.size == meta.len() && !found.contains(&w.sha1)) {
-                continue;
-            }
-            if let Some(sha) = take(paths, &entry.path(), wanted, &found)? {
-                found.push(sha);
-            }
-        }
-    }
-    Ok(found)
+    Scanner::default().scan(paths, dirs, wanted)
 }
 
-/// Checks one file the player picked by hand. Returns its sha1 if it is one of `wanted`.
+/// Reuse directory listings during a wait, but re-stat existing names: a
+/// browser can finish writing a file without changing the directory mtime.
+#[derive(Default)]
+pub struct Scanner {
+    listings: HashMap<PathBuf, (Stamp, Vec<PathBuf>)>,
+    rejected: HashMap<PathBuf, (Stamp, String)>,
+}
+
+impl Scanner {
+    pub fn scan(&mut self, paths: &Paths, dirs: &[PathBuf], wanted: &[Missing]) -> Result<Vec<String>> {
+        let mut found = Vec::new();
+        let mut sizes = HashSet::new();
+        let mut hashes = HashMap::new();
+        for w in wanted {
+            hash::prefix(&w.sha1)?;
+            if have(paths, &w.sha1, w.size) {
+                found.push(w.sha1.clone());
+            } else {
+                hashes.insert(w.sha1.as_str(), w.size);
+                sizes.insert(w.size);
+            }
+        }
+        for dir in dirs {
+            if hashes.is_empty() {
+                break;
+            }
+            let Ok(meta) = dir.metadata() else { continue };
+            let stamp = Stamp::new(&meta);
+            let fresh;
+            let files = if let Some((_, names)) = self.listings.get(dir).filter(|(s, _)| Some(*s) == stamp) {
+                names
+            } else {
+                let Ok(rd) = std::fs::read_dir(dir) else { continue };
+                fresh = rd.flatten().map(|e| e.path()).collect::<Vec<_>>();
+                self.rejected.clear();
+                if let Some(s) = stamp.filter(|_| fresh.len() <= 32768) {
+                    &self.listings.entry(dir.clone()).insert_entry((s, fresh)).into_mut().1
+                } else {
+                    &fresh
+                }
+            };
+            for file in files {
+                let Ok(meta) = file.symlink_metadata() else { continue };
+                if !meta.is_file() || !sizes.contains(&meta.len()) {
+                    continue;
+                }
+                let stamp = Stamp::new(&meta).filter(|_| cfg!(unix));
+                if self.rejected.get(file).is_some_and(|(s, h)| Some(*s) == stamp && hashes.get(h.as_str()) != Some(&meta.len())) {
+                    continue;
+                }
+                let Some((sha, accepted)) = take(paths, file, meta.len(), &hashes)? else { continue };
+                if accepted {
+                    hashes.remove(sha.as_str());
+                    found.push(sha);
+                    if hashes.is_empty() {
+                        break;
+                    }
+                } else if let Some(s) = stamp.filter(|_| self.rejected.len() < 4096) {
+                    self.rejected.insert(file.clone(), (s, sha));
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// Checks one file the player picked by hand.
 pub fn import(paths: &Paths, file: &Path, wanted: &[Missing]) -> Result<Option<String>> {
-    take(paths, file, wanted, &[])
-}
-
-fn take(paths: &Paths, file: &Path, wanted: &[Missing], skip: &[String]) -> Result<Option<String>> {
-    let Some(sha) = crate::hash::sha1_file(file)? else { return Ok(None) };
-    let Some(w) = wanted.iter().find(|w| w.sha1 == sha && !skip.contains(&w.sha1)) else { return Ok(None) };
-    let dest = paths.object(&w.sha1);
-    std::fs::create_dir_all(dest.parent().unwrap())?;
-    let tmp = dest.with_extension("part");
-    std::fs::copy(file, &tmp)?;
-    // The browser may still have been writing; trust only what we copied.
-    if crate::hash::sha1_file(&tmp)?.as_deref() != Some(sha.as_str()) {
-        let _ = std::fs::remove_file(&tmp);
+    let meta = file.metadata()?;
+    let hashes = wanted.iter().filter(|w| w.size == meta.len()).map(|w| (w.sha1.as_str(), w.size)).collect::<HashMap<_, _>>();
+    if hashes.is_empty() || !meta.is_file() {
         return Ok(None);
     }
-    std::fs::rename(&tmp, &dest)?;
-    Ok(Some(sha))
+    Ok(take(paths, file, meta.len(), &hashes)?.and_then(|(sha, ok)| ok.then_some(sha)))
+}
+
+fn take(paths: &Paths, file: &Path, size: u64, hashes: &HashMap<&str, u64>) -> Result<Option<(String, bool)>> {
+    let input = match std::fs::File::open(file) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let root = paths.cache_objects();
+    std::fs::create_dir_all(&root)?;
+    let tmp = tempfile::NamedTempFile::new_in(root)?;
+    let mut out = BufWriter::with_capacity(64 << 10, tmp.as_file());
+    let sha = hash::transfer(input, &mut out, Some(size))?;
+    let accepted = hashes.get(sha.as_str()) == Some(&size);
+    if accepted {
+        out.flush()?;
+        drop(out);
+        let dest = paths.object(&sha)?;
+        fs_util::parent(&dest)?;
+        tmp.persist(dest)?;
+    }
+    Ok(Some((sha, accepted)))
 }

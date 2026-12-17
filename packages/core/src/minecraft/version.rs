@@ -215,12 +215,9 @@ pub fn maven_path(name: &str) -> Option<String> {
         Some((c, e)) => (c, e),
         None => (name, "jar"),
     };
-    let parts: Vec<&str> = coords.split(':').collect();
-    if parts.len() < 3 {
-        return None;
-    }
-    let (g, a, v) = (parts[0], parts[1], parts[2]);
-    let file = match parts.get(3) {
+    let mut parts = coords.split(':');
+    let (g, a, v) = (parts.next()?, parts.next()?, parts.next()?);
+    let file = match parts.next() {
         Some(c) => format!("{a}-{v}-{c}.{ext}"),
         None => format!("{a}-{v}.{ext}"),
     };
@@ -232,10 +229,10 @@ pub fn maven_path(name: &str) -> Option<String> {
 fn lib_key(name: &str) -> String {
     let coords = name.split('@').next().unwrap_or(name);
     let p: Vec<&str> = coords.split(':').collect();
-    match p.len() {
-        0..=2 => coords.to_string(),
-        3 => format!("{}:{}", p[0], p[1]),
-        _ => format!("{}:{}:{}", p[0], p[1], p[3..].join(":")),
+    match p.as_slice() {
+        [g, a, _] => format!("{g}:{a}"),
+        [g, a, _, classifiers @ ..] => format!("{g}:{a}:{}", classifiers.join(":")),
+        _ => coords.to_string(),
     }
 }
 

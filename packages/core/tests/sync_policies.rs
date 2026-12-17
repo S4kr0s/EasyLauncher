@@ -219,3 +219,51 @@ async fn manual_files_come_from_downloads() {
     assert_eq!(fs::read(inst.join("mods/blocked.jar")).unwrap(), jar);
     assert!(inst.join("mods/normal.jar").exists());
 }
+
+#[tokio::test]
+async fn unchanged_metadata_cannot_hide_a_player_edit() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let site = Site { dir: tmp.path().join("site") };
+    let paths = Paths::new(tmp.path().join("data"));
+    let inst = paths.instance("test");
+    let http = Http::new();
+    let mut optional = site.file("mods/optional.jar", Policy::Managed, b"original");
+    optional.optional = true;
+    let mut options = keys("controls", &[("key", "A")], &[("force", "yes")]);
+    options.separator = Some("=".into());
+    let p = pack("1", vec![optional, options], ExtraFiles::Keep);
+    let url = site.publish(&p);
+    let (_, mut st) = sync(&http, &paths, &p, &url, &inst, &noop()).await?;
+    assert_eq!(read(&inst.join("controls")), "force=yes\nkey=A\n");
+    let file = inst.join("mods/optional.jar");
+    let before = file.metadata()?.modified()?;
+    assert!(plan(&paths, &p, &inst, &st)?.is_noop());
+    fs::write(&file, b"modified")?;
+    fs::File::options().write(true).open(&file)?.set_modified(before)?;
+    assert!(plan(&paths, &p, &inst, &st)?.ops.contains(&Op::Update { path: "mods/optional.jar".into(), backup: true }));
+    st.disabled_optional.insert("mods/optional.jar".into());
+    easylauncher_core::sync::save_state(&inst, &st)?;
+    let (changes, mut st) = sync(&http, &paths, &p, &url, &inst, &noop()).await?;
+    assert!(changes.ops.contains(&Op::Remove { path: "mods/optional.jar".into(), backup: true }));
+    assert!(!file.exists());
+    st.disabled_optional.clear();
+    easylauncher_core::sync::save_state(&inst, &st)?;
+    sync(&http, &paths, &p, &url, &inst, &noop()).await?;
+    assert_eq!(read(&file), "original");
+    fs::write(inst.join("controls"), [0xff])?;
+    assert!(sync(&http, &paths, &p, &url, &inst, &noop()).await.is_err());
+    assert_eq!(fs::read(inst.join("controls"))?, [0xff]);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_managed_directory_cannot_escape_instance() -> anyhow::Result<()> {
+    let d = tempfile::tempdir()?;
+    let inst = d.path().join("game");
+    fs::create_dir(&inst)?;
+    std::os::unix::fs::symlink(d.path(), inst.join("mods"))?;
+    let p = pack("1", vec![keys("mods/options", &[], &[])], ExtraFiles::Delete);
+    assert!(plan(&Paths::new(d.path()), &p, &inst, &Default::default()).is_err());
+    Ok(())
+}

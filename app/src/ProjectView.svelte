@@ -1,16 +1,19 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { api, type Details, type InstanceSettings, type Project } from "./lib/api";
   import { t, gb, size, stage } from "./lib/i18n";
+  import { preview } from "./lib/details";
   import { tasks } from "./lib/tasks.svelte";
   import Icon from "./Icon.svelte";
   import DownloadsModal from "./DownloadsModal.svelte";
 
   let { project, hasAccount, onAccount, onChanged }: { project: Project; hasAccount: boolean; onAccount: () => void; onChanged: () => void } = $props();
 
-  const task = $derived(tasks.get(project.id));
-  let details = $state<Details | null>(null);
+  const projectId = $derived(project.id);
+  const manifestUrl = $derived(project.manifestUrl);
+  const task = $derived(tasks.get(projectId));
+  let details = $state.raw<Details | null>(null);
   let detailsError = $state<string | null>(null);
   let tab = $state<"overview" | "mods" | "options" | "log">("overview");
   let inst = $state<InstanceSettings | null>(null);
@@ -25,18 +28,28 @@
   const mods = $derived(details?.pack.files.filter((f) => f.path.startsWith("mods/")) ?? []);
   const pct = $derived(task.total > 0 ? Math.min(100, (task.done / task.total) * 100) : null);
 
-  async function load() {
-    detailsError = null;
-    try {
-      details = await api.details(project.manifestUrl);
-    } catch (e) {
-      detailsError = String(e);
-    }
-  }
+  $effect(() => {
+    const id = projectId;
+    let active = true;
+    inst = null;
+    tab = "overview";
+    confirmUninstall = savedNote = false;
+    api.getInstanceSettings(id).then(
+      (settings) => { if (active) inst = settings; },
+      (e) => { if (active) tasks.get(id).error = String(e); },
+    );
+    return () => { active = false; clearTimeout(saveTimer); };
+  });
 
-  onMount(async () => {
-    load();
-    inst = await api.getInstanceSettings(project.id);
+  $effect(() => {
+    let active = true;
+    detailsError = null;
+    details = null;
+    preview(manifestUrl, task.revision).then(
+      (value) => { if (active) details = value; },
+      (e) => { if (active) detailsError = String(e); },
+    );
+    return () => { active = false; };
   });
 
   function resume() {
@@ -45,46 +58,77 @@
     kind === "update" ? update() : play();
   }
 
-  async function play() {
+  function play() {
     if (!hasAccount) return onAccount();
-    await tasks.run(project.id, () => api.play(project.manifestUrl, project.id));
+    return run("play");
   }
 
-  async function update() {
-    await tasks.run(project.id, () => api.update(project.manifestUrl, project.id));
-    await load();
-    onChanged();
+  function update() {
+    return run("update");
   }
 
+  async function run(kind: "play" | "update") {
+    const { id, manifestUrl } = project;
+    await pending;
+    await tasks.run(id, () => api[kind](manifestUrl, id));
+  }
+
+  // Serialize writes and coalesce queued changes to the same instance.
+  let pending = Promise.resolve();
+  const queued = new WeakSet<InstanceSettings>();
+  let saveTimer: ReturnType<typeof setTimeout>;
   async function saveInst() {
-    if (!inst) return;
-    await api.saveInstanceSettings(project.id, $state.snapshot(inst));
+    if (!inst || queued.has(inst)) return;
+    const { id } = project;
+    const settings = inst;
+    queued.add(settings);
+    const write = pending.then(() => {
+      queued.delete(settings);
+      return api.saveInstanceSettings(id, $state.snapshot(settings));
+    });
+    pending = write.catch((e) => { tasks.get(id).error = String(e); });
+    await pending;
+    if (inst !== settings || tasks.get(id).error) return;
+    clearTimeout(saveTimer);
     savedNote = true;
-    setTimeout(() => (savedNote = false), 1500);
+    saveTimer = setTimeout(() => (savedNote = false), 1500);
   }
 
   async function pickJava() {
+    const target = inst;
     const p = await open({ multiple: false, directory: false, title: t("project.chooseJava") });
-    if (typeof p === "string" && inst) {
+    if (typeof p === "string" && inst && target === inst) {
       inst.javaPath = p;
       saveInst();
     }
   }
 
   async function toggleOptional(path: string, enabled: boolean) {
-    await api.setOptional(project.id, path, enabled);
-    await load();
+    const current = task;
+    try {
+      await api.setOptional(project.id, path, enabled);
+    } catch (e) {
+      current.error = String(e);
+    }
+    current.revision++;
   }
 
   async function uninstall() {
-    await api.uninstall(project.id);
+    const current = task;
+    const currentId = project.id;
     confirmUninstall = false;
-    onChanged();
-    load();
+    try {
+      await pending;
+      await api.uninstall(currentId);
+      current.revision++;
+      onChanged();
+    } catch (e) {
+      current.error = String(e);
+    }
   }
 
   $effect(() => {
-    if (tab === "log" && task.log.length && logEl) {
+    if (tab === "log" && task.logVersion && logEl) {
       tick().then(() => logEl && (logEl.scrollTop = logEl.scrollHeight));
     }
   });
@@ -95,7 +139,7 @@
 </script>
 
 {#if task.needs}
-  <DownloadsModal items={task.needs} onDone={resume} onCancel={() => (task.needs = null)} />
+  {#key project.id}<DownloadsModal items={task.needs} onDone={resume} onCancel={() => (task.needs = null)} />{/key}
 {/if}
 
 <div class="view">
