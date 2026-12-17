@@ -1,22 +1,13 @@
-//! Which long-running work is in flight, so a self-update never replaces or
-//! closes the app while a game or pack install runs, and nothing new starts
-//! while an update is being installed.
-//!
-//! Across launcher processes the same rule holds through an OS file lock on
-//! `<data>/busy.lock`: a process with work running holds it shared, an update
-//! holds it exclusive. The OS drops a lock when its process exits or crashes,
-//! so a stale lock file never blocks anything.
-
+//! Tracks long-running work across tasks and launcher processes via an OS lock on `<data>/busy.lock`.
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Default)]
 struct Inner {
     projects: HashSet<String>,
     updating: bool,
-    /// Open while this process holds the cross-process lock (shared while projects run, exclusive while updating).
     held: Option<File>,
 }
 
@@ -29,92 +20,69 @@ pub struct Busy {
 pub const UPDATING: &str = "EasyLauncher is installing an update. Try again after it restarts.";
 pub const IN_USE: &str = "Close the game and wait for installs to finish, then update.";
 
-enum Mode {
-    Shared,
-    Exclusive,
+pub struct BusyGuard {
+    busy: Arc<Busy>,
+    id: String,
+}
+impl Drop for BusyGuard {
+    fn drop(&mut self) { self.busy.finish(&self.id); }
 }
 
 impl Busy {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
-    }
+    fn lock(&self) -> MutexGuard<'_, Inner> { self.inner.lock().unwrap_or_else(|e| e.into_inner()) }
+    pub fn with_lock_file(path: PathBuf) -> Self { Self { inner: Mutex::default(), lock_path: Some(path) } }
 
-    /// Also coordinates with other EasyLauncher processes through the lock file at `path`.
-    pub fn with_lock_file(path: PathBuf) -> Self {
-        Busy { inner: Mutex::default(), lock_path: Some(path) }
-    }
-
-    /// Takes the cross-process lock. Ok(None) without a lock file, or when the file cannot be opened
-    /// (an unwritable data folder must not stop games); Err when another process holds it.
-    fn acquire(&self, mode: Mode) -> Result<Option<File>, ()> {
+    fn acquire(&self, exclusive: bool) -> Result<Option<File>, ()> {
         let Some(path) = &self.lock_path else { return Ok(None) };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
+        if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
         let Ok(f) = OpenOptions::new().create(true).truncate(false).write(true).open(path) else { return Ok(None) };
-        let r = match mode {
-            Mode::Shared => f.try_lock_shared(),
-            Mode::Exclusive => f.try_lock(),
-        };
-        match r {
+        match if exclusive { f.try_lock() } else { f.try_lock_shared() } {
             Ok(()) => Ok(Some(f)),
             Err(TryLockError::WouldBlock) => Err(()),
             Err(TryLockError::Error(_)) => Ok(None),
         }
     }
 
-    /// Marks a project as busy. Fails while it already runs or an app update is in progress (in any launcher).
-    pub fn start(&self, id: &str) -> Result<(), String> {
+    fn start_with(&self, id: &str, dup_err: &str) -> Result<(), String> {
         let mut b = self.lock();
-        if b.updating {
-            return Err(UPDATING.into());
-        }
-        if b.projects.contains(id) {
-            return Err("already running".into());
-        }
+        if b.updating { return Err(UPDATING.into()); }
+        if b.projects.contains(id) { return Err(dup_err.into()); }
         if b.projects.is_empty() {
-            b.held = self.acquire(Mode::Shared).map_err(|()| UPDATING.to_string())?;
+            b.held = self.acquire(false).map_err(|()| UPDATING.to_string())?;
         }
         b.projects.insert(id.to_string());
         Ok(())
     }
 
+    #[cfg(test)]
+    pub fn start(&self, id: &str) -> Result<(), String> { self.start_with(id, "already running") }
+
+    pub fn guard(self: &Arc<Self>, id: &str, dup_err: &str) -> Result<BusyGuard, String> {
+        self.start_with(id, dup_err)?;
+        Ok(BusyGuard { busy: Arc::clone(self), id: id.to_string() })
+    }
+
     pub fn finish(&self, id: &str) {
         let mut b = self.lock();
-        if b.projects.remove(id) && b.projects.is_empty() && !b.updating {
-            b.held = None; // closing the file releases the shared lock
-        }
+        if b.projects.remove(id) && b.projects.is_empty() && !b.updating { b.held = None; }
     }
 
-    pub fn contains(&self, id: &str) -> bool {
-        self.lock().projects.contains(id)
-    }
+    #[cfg(test)]
+    pub fn contains(&self, id: &str) -> bool { self.lock().projects.contains(id) }
+    pub fn running(&self) -> Vec<String> { self.lock().projects.iter().cloned().collect() }
 
-    pub fn running(&self) -> Vec<String> {
-        self.lock().projects.iter().cloned().collect()
-    }
-
-    /// Reserves the app for installing an update: only when nothing runs here or in another launcher.
     pub fn begin_update(&self) -> Result<(), String> {
         let mut b = self.lock();
-        if !b.projects.is_empty() {
-            return Err(IN_USE.into());
-        }
-        if b.updating {
-            return Err(UPDATING.into());
-        }
-        b.held = self.acquire(Mode::Exclusive).map_err(|()| IN_USE.to_string())?;
+        if !b.projects.is_empty() { return Err(IN_USE.into()); }
+        if b.updating { return Err(UPDATING.into()); }
+        b.held = self.acquire(true).map_err(|()| IN_USE.to_string())?;
         b.updating = true;
         Ok(())
     }
 
-    /// Releases the reservation after a failed or cancelled update.
     pub fn end_update(&self) {
         let mut b = self.lock();
-        if b.updating {
-            b.updating = false;
-            b.held = None;
-        }
+        if b.updating { b.updating = false; b.held = None; }
     }
 }
 
@@ -159,8 +127,6 @@ mod tests {
         b.start("other").unwrap();
     }
 
-    // Two Busy values on one lock file stand for two launcher processes: the OS lock
-    // conflicts between separate opens of the file, in one process as across two.
     fn two_launchers() -> (tempfile_dir::Dir, Busy, Busy) {
         let d = tempfile_dir::Dir::new();
         let path = d.0.join("data ä").join("busy.lock");
@@ -193,11 +159,10 @@ mod tests {
     fn a_crashed_launcher_does_not_block_updates() {
         let (_d, a, b) = two_launchers();
         a.start("pack").unwrap();
-        drop(a); // the process is gone: the OS releases its lock, the file stays
+        drop(a);
         b.begin_update().unwrap();
     }
 
-    /// A temporary folder without new dependencies.
     mod tempfile_dir {
         pub struct Dir(pub std::path::PathBuf);
         impl Dir {
@@ -228,5 +193,18 @@ mod tests {
         assert_eq!(busy.begin_update(), Err(IN_USE.into()));
         busy.finish("pack");
         assert_eq!(busy.begin_update(), Ok(()));
+    }
+
+    #[test]
+    fn guard_releases_project_and_lock_on_panic() {
+        let (_d, a, b) = two_launchers();
+        let a = Arc::new(a);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _g = a.guard("pack", "busy").unwrap();
+            assert_eq!(b.begin_update(), Err(IN_USE.into()));
+            panic!("simulated task panic");
+        }));
+        assert!(a.running().is_empty());
+        b.begin_update().unwrap();
     }
 }

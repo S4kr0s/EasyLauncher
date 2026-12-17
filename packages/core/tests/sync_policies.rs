@@ -211,7 +211,7 @@ async fn manual_files_come_from_downloads() {
     let downloads = tmp.path().join("Downloads");
     fs::create_dir_all(&downloads).unwrap();
     fs::write(downloads.join("blocked.jar"), b"blocked mod CONTENTS").unwrap(); // same size, wrong file
-    assert!(scan(&paths, &[downloads.clone()], &need).unwrap().is_empty());
+    assert!(scan(&paths, std::slice::from_ref(&downloads), &need).unwrap().is_empty());
     fs::write(downloads.join("blocked (1).jar"), jar).unwrap();
     assert_eq!(scan(&paths, &[downloads], &need).unwrap(), vec![need[0].sha1.clone()]);
 

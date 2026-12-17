@@ -17,9 +17,7 @@ pub fn prefix(hash: &str) -> Result<&str> {
 
 /// Hash exactly the bytes written, rejecting oversized responses before committing them.
 pub(crate) fn transfer(mut input: impl Read, mut out: impl Write, size: Option<u64>) -> Result<String> {
-    let mut h = Sha1::new();
-    let mut buf = [0; 64 << 10];
-    let mut count = 0u64;
+    let (mut h, mut buf, mut count) = (Sha1::new(), [0; 64 << 10], 0u64);
     loop {
         let n = input.read(&mut buf)?;
         if n == 0 {
@@ -40,33 +38,39 @@ pub(crate) fn transfer(mut input: impl Read, mut out: impl Write, size: Option<u
 #[cfg(all(test, unix))]
 thread_local! { static HASH_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-pub fn sha1_file(path: &Path) -> Result<Option<String>> {
+fn hash_file(path: &Path) -> Result<(Option<String>, Option<Stamp>)> {
     #[cfg(all(test, unix))]
     HASH_READS.set(HASH_READS.get() + 1);
-    match std::fs::File::open(path) {
-        Ok(f) if f.metadata()?.is_file() => Ok(Some(transfer(f, std::io::sink(), None)?)),
-        Ok(_) => Ok(None),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+    let f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((None, None)),
+        Err(e) => return Err(e.into()),
+    };
+    let meta = f.metadata()?;
+    if !meta.is_file() {
+        return Ok((None, None));
     }
+    let before = Stamp::new(&meta);
+    let sha = transfer(&f, std::io::sink(), None)?;
+    let stable = before.filter(|s| Some(*s) == f.metadata().ok().and_then(|m| Stamp::new(&m)));
+    Ok((Some(sha), stable))
 }
 
-/// Only reuse verified contents with a stable identity and change time. A player
-/// can restore mtime, so on platforms without ctime we always hash again.
+pub fn sha1_file(path: &Path) -> Result<Option<String>> {
+    Ok(hash_file(path)?.0)
+}
+
+/// Reuse verified hashes only for stable Unix file stamps (dev, ino, size, mtime, ctime).
 pub(crate) fn verified_hash(path: &Path, meta: &std::fs::Metadata) -> Result<Option<String>> {
     static HASHES: LazyLock<Mutex<HashMap<PathBuf, (Stamp, String)>>> = LazyLock::new(Default::default);
-    let Some(stamp) = Stamp::new(meta).filter(|_| cfg!(unix)) else { return sha1_file(path) };
-    let lock = || HASHES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, sha)) = lock().get(path).filter(|(s, _)| *s == stamp) {
-        return Ok(Some(sha.clone()));
+    if let Some(s) = Stamp::new(meta).filter(|s| cfg!(unix) && s.stable()) {
+        if let Some((_, sha)) = crate::fs_util::lock(&HASHES).get(path).filter(|(old, _)| *old == s) { return Ok(Some(sha.clone())); }
     }
-    let sha = sha1_file(path)?;
-    if let Some(hash) = &sha {
-        let mut entries = lock();
-        if entries.len() >= 16384 {
-            entries.clear()
-        }
-        entries.insert(path.to_owned(), (stamp, hash.clone()));
+    let (sha, after) = hash_file(path)?;
+    if let (Some(hash), Some(s)) = (&sha, after.filter(|s| cfg!(unix) && s.stable())) {
+        let mut entries = crate::fs_util::lock(&HASHES);
+        if entries.len() >= 16384 { entries.clear(); }
+        entries.insert(path.to_owned(), (s, hash.clone()));
     }
     Ok(sha)
 }

@@ -1,64 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Project = {
-  id: string;
-  name: string;
-  description?: string;
-  icon?: string;
-  manifestUrl: string;
-  hub?: string;
-  latestVersion?: string;
-  installedVersion?: string;
-};
+export type Project = { id: string; name: string; description?: string; icon?: string; manifestUrl: string; hub?: string; latestVersion?: string; installedVersion?: string };
 export type HubStatus = { url: string; name?: string; error?: string };
 export type Overview = { projects: Project[]; hubs: HubStatus[]; running: string[] };
-
 export type FileEntry = { path: string; policy: string; optional?: boolean; name?: string; size?: number };
-export type Pack = {
-  id: string;
-  name: string;
-  version: string;
-  description?: string;
-  changelog?: string;
-  minecraft?: { version: string; loader: { type: string; version?: string }; memoryMb?: number };
-  servers: { name: string; address: string }[];
-  files: FileEntry[];
-};
-export type Details = {
-  pack: Pack;
-  changes: number;
-  kept: string[];
-  downloadBytes: number;
-  installedVersion?: string;
-  disabledOptional: string[];
-};
+export type Pack = { id: string; name: string; version: string; description?: string; changelog?: string; minecraft?: { version: string; loader: { type: string; version?: string }; memoryMb?: number }; servers: { name: string; address: string }[]; files: FileEntry[] };
+export type Details = { pack: Pack; changes: number; kept: string[]; downloadBytes: number; installedVersion?: string; disabledOptional: string[] };
 export type Settings = { hubs: string[]; defaultMemoryMb: number; msClientId?: string | null; jvmArgs: string[]; autoUpdate: boolean };
-export type AppInfo = {
-  version: string;
-  locale: string;
-  formatLocale?: string | null;
-  numberSymbols?: { decimal: string; group: string } | null;
-};
+export type AppInfo = { version: string; locale: string; formatLocale?: string | null; numberSymbols?: { decimal: string; group: string } | null };
 export type UpdaterInfo = { available: boolean; closesApp: boolean };
-export type InstanceSettings = {
-  memoryMb?: number | null;
-  javaPath?: string | null;
-  jvmArgs: string[];
-  width?: number | null;
-  height?: number | null;
-  autoJoin: boolean;
-};
+export type InstanceSettings = { memoryMb?: number | null; javaPath?: string | null; jvmArgs: string[]; width?: number | null; height?: number | null; autoJoin: boolean };
 export type Account = { id: string; name: string; kind: "microsoft" | "offline"; active: boolean };
 export type DeviceCode = { userCode: string; verificationUri: string; deviceCode: string; interval: number; expiresIn: number };
-
-export type CoreEvent =
-  | { kind: "stage"; text: string }
-  | { kind: "progress"; done: number; total: number }
-  | { kind: "log"; text: string }
-  | { kind: "game"; line: string };
-
-/** A file the player fetches in their browser; matched in Downloads by sha1. */
+export type CoreEvent = { kind: "stage"; text: string } | { kind: "progress"; done: number; total: number } | { kind: "log"; text: string } | { kind: "game"; line: string };
 export type Missing = { path: string; name: string; page: string; filename: string | null; sha1: string; size: number };
 export type TaskDone = { project: string; kind: "play" | "update"; error: string | null; exitCode: number | null; needsDownloads: Missing[] | null };
 
@@ -91,9 +46,5 @@ export const api = {
   endAppUpdate: () => invoke<void>("end_app_update"),
 };
 
-export function onTask(cb: (project: string, e: CoreEvent) => void) {
-  return listen<{ project: string; event: CoreEvent }>("task", (m) => cb(m.payload.project, m.payload.event));
-}
-export function onTaskDone(cb: (d: TaskDone) => void) {
-  return listen<TaskDone>("task-done", (m) => cb(m.payload));
-}
+export const onTask = (cb: (project: string, e: CoreEvent) => void) => listen<{ project: string; event: CoreEvent }>("task", (m) => cb(m.payload.project, m.payload.event));
+export const onTaskDone = (cb: (d: TaskDone) => void) => listen<TaskDone>("task-done", (m) => cb(m.payload));

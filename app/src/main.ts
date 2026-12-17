@@ -7,9 +7,5 @@ import { info } from "./lib/about";
 
 setLocale(navigator.language);
 const app = mount(App, { target: document.getElementById("app")! });
-void api.appInfo().then((i) => {
-  info.version = i.version;
-  setLocale(i.locale, i.formatLocale, i.numberSymbols);
-}).catch(() => { /* Keep the browser locale if the shell is unavailable. */ });
-
+void api.appInfo().then((i) => { info.version = i.version; setLocale(i.locale, i.formatLocale, i.numberSymbols); }).catch(() => {});
 export default app;

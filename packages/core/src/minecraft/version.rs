@@ -1,5 +1,4 @@
 //! Mojang version JSON: types, rule evaluation, `inheritsFrom` merging.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -7,265 +6,119 @@ use std::collections::{HashMap, HashSet};
 pub const VERSION_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct VersionManifest {
-    pub latest: Latest,
-    pub versions: Vec<ManifestVersion>,
-}
-
+pub struct VersionManifest { pub latest: Latest, pub versions: Vec<ManifestVersion> }
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Latest {
-    pub release: String,
-    pub snapshot: String,
-}
-
+pub struct Latest { pub release: String, pub snapshot: String }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ManifestVersion {
-    pub id: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub url: String,
-    #[serde(default)]
-    pub sha1: Option<String>,
-}
+pub struct ManifestVersion { pub id: String, #[serde(rename = "type")] pub kind: String, pub url: String, #[serde(default)] pub sha1: Option<String> }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct VersionJson {
     pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inherits_from: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub main_class: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arguments: Option<Arguments>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub minecraft_arguments: Option<String>,
-    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")] pub inherits_from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub main_class: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub arguments: Option<Arguments>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub minecraft_arguments: Option<String>,
     pub libraries: Vec<Library>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asset_index: Option<AssetIndexRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assets: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub downloads: Option<HashMap<String, Artifact>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub java_version: Option<JavaVersion>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logging: Option<HashMap<String, Logging>>,
-    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub asset_index: Option<AssetIndexRef>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub assets: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub downloads: Option<HashMap<String, Artifact>>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub java_version: Option<JavaVersion>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub logging: Option<HashMap<String, Logging>>,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")] pub kind: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct Arguments {
-    #[serde(default)]
-    pub game: Vec<Value>,
-    #[serde(default)]
-    pub jvm: Vec<Value>,
-}
-
+#[serde(default)]
+pub struct Arguments { pub game: Vec<Value>, pub jvm: Vec<Value> }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AssetIndexRef {
-    pub id: String,
-    pub url: String,
-    pub sha1: Option<String>,
-    pub size: Option<u64>,
-}
-
+pub struct AssetIndexRef { pub id: String, pub url: String, pub sha1: Option<String>, pub size: Option<u64> }
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct Artifact {
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub url: String,
-    #[serde(default)]
-    pub sha1: Option<String>,
-    #[serde(default)]
-    pub size: Option<u64>,
-}
-
+#[serde(default)]
+pub struct Artifact { pub path: Option<String>, pub url: String, pub sha1: Option<String>, pub size: Option<u64> }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JavaVersion {
-    #[serde(default)]
-    pub component: Option<String>,
-    pub major_version: u32,
-}
-
+pub struct JavaVersion { #[serde(default)] pub component: Option<String>, pub major_version: u32 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Logging {
-    pub argument: String,
-    pub file: LogFile,
-}
-
+pub struct Logging { pub argument: String, pub file: LogFile }
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct LogFile {
-    pub id: String,
-    pub url: String,
-    pub sha1: Option<String>,
-    pub size: Option<u64>,
-}
+pub struct LogFile { pub id: String, pub url: String, pub sha1: Option<String>, pub size: Option<u64> }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Library {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub downloads: Option<LibDownloads>,
-    /// Maven repository base (Fabric/Quilt/legacy Forge style).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sha1: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub natives: Option<HashMap<String, String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rules: Option<Vec<Rule>>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub downloads: Option<LibDownloads>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub sha1: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub natives: Option<HashMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub rules: Option<Vec<Rule>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct LibDownloads {
-    #[serde(default)]
-    pub artifact: Option<Artifact>,
-    #[serde(default)]
-    pub classifiers: Option<HashMap<String, Artifact>>,
-}
-
+#[serde(default)]
+pub struct LibDownloads { pub artifact: Option<Artifact>, pub classifiers: Option<HashMap<String, Artifact>> }
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Rule {
-    pub action: String,
-    #[serde(default)]
-    pub os: Option<OsRule>,
-    #[serde(default)]
-    pub features: Option<HashMap<String, bool>>,
-}
+pub struct Rule { pub action: String, #[serde(default)] pub os: Option<OsRule>, #[serde(default)] pub features: Option<HashMap<String, bool>> }
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct OsRule { pub name: Option<String>, pub arch: Option<String>, pub version: Option<String> }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct OsRule {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub arch: Option<String>,
-    #[serde(default)]
-    pub version: Option<String>,
-}
-
-/// The machine we evaluate rules for.
 #[derive(Clone, Debug)]
-pub struct Env {
-    pub os: &'static str,
-    pub arch: &'static str,
-    pub features: HashSet<String>,
-}
-
+pub struct Env { pub os: &'static str, pub arch: &'static str, pub features: HashSet<String> }
 impl Env {
     pub fn current() -> Self {
-        let os = match std::env::consts::OS {
-            "macos" => "osx",
-            "windows" => "windows",
-            _ => "linux",
-        };
+        let os = match std::env::consts::OS { "macos" => "osx", "windows" => "windows", _ => "linux" };
         Self { os, arch: std::env::consts::ARCH, features: HashSet::new() }
     }
 }
 
 pub fn rules_allow(rules: Option<&Vec<Rule>>, env: &Env) -> bool {
-    let Some(rules) = rules else { return true };
-    if rules.is_empty() {
-        return true;
-    }
+    let Some(rules) = rules.filter(|r| !r.is_empty()) else { return true };
     let mut allowed = false;
     for r in rules {
-        let mut matches = true;
-        if let Some(os) = &r.os {
-            if let Some(n) = &os.name {
-                matches &= n == env.os;
-            }
-            if let Some(a) = &os.arch {
-                matches &= match a.as_str() {
-                    "x86" => env.arch == "x86",
-                    "arm64" | "aarch64" => env.arch == "aarch64",
-                    other => other == env.arch,
-                };
-            }
-            // OS version regexes target ancient or very specific releases;
-            // treating them as non-matching is the safe choice.
-            if os.version.is_some() {
-                matches = false;
-            }
-        }
-        if let Some(f) = &r.features {
-            for (k, want) in f {
-                matches &= env.features.contains(k) == *want;
-            }
-        }
-        if matches {
+        let os_ok = r.os.as_ref().is_none_or(|os| {
+            os.version.is_none()
+                && os.name.as_deref().is_none_or(|n| n == env.os)
+                && os.arch.as_deref().is_none_or(|a| match a { "x86" => env.arch == "x86", "arm64" | "aarch64" => env.arch == "aarch64", o => o == env.arch })
+        });
+        if os_ok && r.features.as_ref().is_none_or(|f| f.iter().all(|(k, w)| env.features.contains(k) == *w)) {
             allowed = r.action == "allow";
         }
     }
     allowed
 }
 
-/// `group:artifact:version[:classifier][@ext]` → repository-relative path.
 pub fn maven_path(name: &str) -> Option<String> {
-    let (coords, ext) = match name.split_once('@') {
-        Some((c, e)) => (c, e),
-        None => (name, "jar"),
-    };
-    let mut parts = coords.split(':');
-    let (g, a, v) = (parts.next()?, parts.next()?, parts.next()?);
-    let file = match parts.next() {
-        Some(c) => format!("{a}-{v}-{c}.{ext}"),
-        None => format!("{a}-{v}.{ext}"),
-    };
+    let (coords, ext) = name.split_once('@').unwrap_or((name, "jar"));
+    let mut p = coords.split(':');
+    let (g, a, v) = (p.next()?, p.next()?, p.next()?);
+    let file = p.next().map_or_else(|| format!("{a}-{v}.{ext}"), |c| format!("{a}-{v}-{c}.{ext}"));
     Some(format!("{}/{a}/{v}/{file}", g.replace('.', "/")))
 }
 
-/// Identity used to de-duplicate libraries across an inheritance chain:
-/// group, artifact and classifier, without the version.
 fn lib_key(name: &str) -> String {
     let coords = name.split('@').next().unwrap_or(name);
-    let p: Vec<&str> = coords.split(':').collect();
-    match p.as_slice() {
-        [g, a, _] => format!("{g}:{a}"),
-        [g, a, _, classifiers @ ..] => format!("{g}:{a}:{}", classifiers.join(":")),
-        _ => coords.to_string(),
-    }
+    let p: Vec<_> = coords.split(':').collect();
+    match p.as_slice() { [g, a, _] => format!("{g}:{a}"), [g, a, _, c @ ..] => format!("{g}:{a}:{}", c.join(":")), _ => coords.into() }
 }
 
-/// Merges a child version (loader profile) onto its parent.
-pub fn merge(child: VersionJson, parent: VersionJson) -> VersionJson {
+pub fn merge(c: VersionJson, p: VersionJson) -> VersionJson {
     let mut seen = HashSet::new();
-    let mut libraries = Vec::new();
-    for l in child.libraries.into_iter().chain(parent.libraries) {
-        if seen.insert(lib_key(&l.name)) {
-            libraries.push(l);
-        }
-    }
-    let arguments = match (parent.arguments, child.arguments) {
-        (Some(mut p), Some(c)) => {
-            p.game.extend(c.game);
-            p.jvm.extend(c.jvm);
-            Some(p)
-        }
-        (p, c) => c.or(p),
+    let libraries = c.libraries.into_iter().chain(p.libraries).filter(|l| seen.insert(lib_key(&l.name))).collect();
+    let arguments = match (p.arguments, c.arguments) {
+        (Some(mut pa), Some(ca)) => { pa.game.extend(ca.game); pa.jvm.extend(ca.jvm); Some(pa) }
+        (pa, ca) => ca.or(pa),
     };
     VersionJson {
-        id: child.id,
-        inherits_from: parent.inherits_from,
-        main_class: child.main_class.or(parent.main_class),
-        arguments,
-        minecraft_arguments: child.minecraft_arguments.or(parent.minecraft_arguments),
-        libraries,
-        asset_index: child.asset_index.or(parent.asset_index),
-        assets: child.assets.or(parent.assets),
-        downloads: child.downloads.or(parent.downloads),
-        java_version: child.java_version.or(parent.java_version),
-        logging: child.logging.or(parent.logging),
-        kind: child.kind.or(parent.kind),
+        id: c.id, inherits_from: p.inherits_from, main_class: c.main_class.or(p.main_class), arguments,
+        minecraft_arguments: c.minecraft_arguments.or(p.minecraft_arguments), libraries, asset_index: c.asset_index.or(p.asset_index),
+        assets: c.assets.or(p.assets), downloads: c.downloads.or(p.downloads), java_version: c.java_version.or(p.java_version),
+        logging: c.logging.or(p.logging), kind: c.kind.or(p.kind),
     }
 }
 

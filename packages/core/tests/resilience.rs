@@ -220,3 +220,41 @@ async fn local_play_prepares_once_and_offline_play_uses_the_installed_pack() -> 
     assert_eq!(prepares.load(Ordering::Relaxed), 2);
     Ok(())
 }
+
+#[test]
+fn manual_scan_sees_newly_added_file_and_skips_bad_entries() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let paths = Paths::new(dir.path().join("data"));
+    let dl = dir.path().join("downloads");
+    fs::create_dir(&dl)?;
+    let sha = sha1_bytes(b"exact");
+    let item = Missing { path: "m.jar".into(), name: "m".into(), page: String::new(), filename: None, sha1: sha.to_uppercase(), size: 5 };
+    let mut scanner = Scanner::default();
+    assert!(scanner.scan(&paths, std::slice::from_ref(&dl), std::slice::from_ref(&item))?.is_empty());
+    // Immediately create the file in the same tick/second: Scanner must see it (no stale dir cache).
+    fs::write(dl.join("new.jar"), b"exact")?;
+    assert_eq!(scanner.scan(&paths, std::slice::from_ref(&dl), std::slice::from_ref(&item))?, vec![item.sha1.clone()]);
+    Ok(())
+}
+
+#[test]
+fn servers_preserves_first_duplicate_and_rejects_symlink() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let servers = [
+        Server { name: "First".into(), address: "mc.example.org".into() },
+        Server { name: "Second".into(), address: "MC.EXAMPLE.ORG".into() },
+    ];
+    ensure_servers(dir.path(), &servers)?;
+    let root: std::collections::HashMap<String, fastnbt::Value> = fastnbt::from_bytes(&fs::read(dir.path().join("servers.dat"))?)?;
+    let fastnbt::Value::List(list) = &root["servers"] else { panic!("expected list") };
+    assert_eq!(list.len(), 1);
+    let fastnbt::Value::Compound(entry) = &list[0] else { panic!("expected compound") };
+    assert_eq!(entry.get("name"), Some(&fastnbt::Value::String("First".into())));
+    #[cfg(unix)]
+    {
+        let dir2 = tempfile::tempdir()?;
+        std::os::unix::fs::symlink(dir.path().join("servers.dat"), dir2.path().join("servers.dat"))?;
+        assert!(ensure_servers(dir2.path(), &servers).is_err());
+    }
+    Ok(())
+}

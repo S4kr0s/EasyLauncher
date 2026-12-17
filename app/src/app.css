@@ -1,29 +1,14 @@
 @import "./tokens.css";
 
-:root {
-  font: var(--text-body);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-  background: var(--surface-window);
-  color-scheme: light dark;
-  accent-color: var(--accent);
-  -webkit-font-smoothing: antialiased;
-}
-
+:root { font: var(--text-body); font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface-window); color-scheme: light dark; accent-color: var(--accent); -webkit-font-smoothing: antialiased; }
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; }
 body { background: var(--surface-window); overflow: hidden; user-select: none; }
 input, textarea, select { user-select: text; }
 
 button {
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  color: inherit;
-  background: linear-gradient(var(--surface-control), var(--control-shade));
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 7px 12px;
-  cursor: pointer;
+  font: inherit; font-variant-numeric: tabular-nums; color: inherit; cursor: pointer;
+  background: linear-gradient(var(--surface-control), var(--control-shade)); border: 1px solid var(--hairline); border-radius: var(--radius-pill); padding: 7px 12px;
 }
 button:hover:not(:disabled) { border-color: var(--hairline-strong); }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -32,18 +17,13 @@ button.primary:hover:not(:disabled) { filter: brightness(1.07); }
 button.ghost { background: transparent; border-color: transparent; }
 button.ghost:hover:not(:disabled) { background: var(--surface-tile); }
 button.danger { color: var(--danger); }
+button.link { color: var(--accent-text); padding: 2px 0; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 input, textarea, select {
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-  background: var(--surface-window);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  outline: none;
+  font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface-window);
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm); padding: 8px 10px; outline: none;
 }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 textarea { resize: vertical; font-family: var(--font-mono); font-size: 12px; }
 
@@ -51,18 +31,22 @@ label.field { display: grid; gap: 6px; color: var(--ink-secondary); font-size: 1
 label.field > span { font-weight: 600; letter-spacing: 0.01em; }
 .hint { color: var(--ink-secondary); font-size: 12px; }
 .error { color: var(--danger); }
+.ok { color: var(--live); }
+.warn { color: var(--warn); }
+.check { color: var(--ink); }
 .row { display: flex; gap: 8px; align-items: center; }
-
-.scrim {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45);
-  display: grid; place-items: center; z-index: 10;
-}
+.who { flex: 1; display: grid; min-width: 0; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph { display: grid; place-items: center; background: var(--surface-tile); font-weight: 700; color: var(--ink-secondary); }
+.bar { height: 6px; background: var(--track); border-radius: var(--radius-pill); overflow: hidden; }
+.fill { height: 100%; background: var(--series-1); border-radius: var(--radius-pill); transition: width 0.25s; }
+.scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; z-index: 10; }
 .modal {
   width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto;
-  background: var(--surface-panel); border: 1px solid var(--hairline-strong); border-radius: var(--radius-panel); padding: 22px;
-  box-shadow: var(--shadow-panel);
+  background: var(--surface-panel); border: 1px solid var(--hairline-strong); border-radius: var(--radius-panel); padding: 22px; box-shadow: var(--shadow-panel);
 }
 .modal h2 { margin: 0 0 var(--space-4); font: var(--text-panel-title); font-variant-numeric: tabular-nums; }
+h3 { font: var(--text-section-label); font-variant-numeric: tabular-nums; color: var(--ink-secondary); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--track); border-radius: var(--radius-md); border: 2px solid var(--surface-window); }

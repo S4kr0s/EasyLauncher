@@ -1,8 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  let { label, children, onClose, closeLabel, wide = false }: {
-    label: string; children: Snippet; onClose?: () => void; closeLabel?: string; wide?: boolean;
-  } = $props();
+  let { label, children, onClose, closeLabel, wide = false }: { label: string; children: Snippet; onClose?: () => void; closeLabel?: string; wide?: boolean } = $props();
 </script>
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose?.()}>
