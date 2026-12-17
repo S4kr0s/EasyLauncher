@@ -88,6 +88,9 @@ mod tests {
         for path in &files {
             std::fs::write(path, data)?;
         }
+        while !files.iter().all(|p| p.metadata().ok().and_then(|m| Stamp::new(&m)).is_none_or(Stamp::stable)) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         HASH_READS.set(0);
         for _ in 0..20 {
             for path in &files {
