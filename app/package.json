@@ -22,7 +22,7 @@
     "@testing-library/svelte": "^5.4.2",
     "@tsconfig/svelte": "^5",
     "@types/node": "^26.6.11",
-    "jsdom": "^28.1.0",
+    "jsdom": "^31.0.1",
     "rollup-plugin-license": "^3.7.2",
     "svelte": "^5",
     "svelte-check": "^4",
