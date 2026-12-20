@@ -1,0 +1,17 @@
+id: easylauncher.rust
+name: Rust core, CLI and app
+kind: unit
+# windows only until the Mac mini is free (test rework, Dec 2026); then pool: {os: [mac, windows]}
+targets: [windows]
+setup:
+  - cd app && npm ci
+  - cd app && npm run build
+  # EasyTests measures until the first TAP result, so compile before the test phase.
+  - cargo test --workspace --locked --no-run
+runner:
+  adapter: generic
+  command: node .easytests/cargo-tap.mjs
+  tap: true
+shard: none
+budget: {tests: 45m}
+on: ['push:main']
