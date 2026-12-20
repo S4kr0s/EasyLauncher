@@ -19,11 +19,6 @@ Parts: `packages/core` (lib), `cli` (`ezl`), `app` (Tauri + Svelte). Cargo works
 - After dependency changes run `scripts/notices.sh` (needs cargo-about) and commit `THIRD_PARTY_NOTICES.md`.
 - Release and updater setup: `docs/SIGNING.md`. Never commit a private key or generate the real updater key.
 
-## Tickets (tix)
-Work is tracked in tix. Your ticket id is in your prompt.
-- Start: `tix claim <id>`. Never work on a ticket you have not claimed.
-- Stuck on a question for Philipp: `tix status <id> "needs input" -m "<question>"`, then stop.
-- Bug outside your ticket: `tix bug <id> "<what, where>"`. Fix bugs inside your ticket yourself.
-- Idea or follow-up: `tix suggest "<text>"`. Do not create tickets otherwise.
-- Finished: push, open a PR, `tix done <id> --pr <url>`. If it prints review findings, fix them, push, and run `tix done` again.
-- Cloud runs only: before finishing, `tix usage <id> --in <n> --out <n>`.
+<!-- tix:agents:begin -->
+tix holds this repo's tickets. Use it only when Philipp mentions tix or a ticket, or in a tix run (`TIX_RUN` or `TIX_BATCH` set, or a folder under `~/Projects/.tix-wt`); otherwise work on a branch with a PR to main. In a tix run, run `tix claim <id>`; it prints your steps. Coordinators: `tix procedure coordinator --project ELAU`.
+<!-- tix:agents:end -->
