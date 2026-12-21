@@ -26,7 +26,7 @@
     "rollup-plugin-license": "^3.7.2",
     "svelte": "^5",
     "svelte-check": "^4",
-    "typescript": "^6",
+    "typescript": "^7",
     "vite": "^8",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"
