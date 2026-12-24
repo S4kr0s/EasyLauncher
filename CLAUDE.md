@@ -18,7 +18,3 @@ Parts: `packages/core` (lib), `cli` (`ezl`), `app` (Tauri + Svelte). Cargo works
 - Workflow scripts: `node --test 'scripts/test/*.test.mjs'` (latest.json, Tauri overlay, workflow guard).
 - After dependency changes run `scripts/notices.sh` (needs cargo-about) and commit `THIRD_PARTY_NOTICES.md`.
 - Release and updater setup: `docs/SIGNING.md`. Never commit a private key or generate the real updater key.
-
-<!-- tix:agents:begin -->
-tix holds this repo's tickets. Use it only when Philipp mentions tix or a ticket, or in a tix run (`TIX_RUN` or `TIX_BATCH` set, or a folder under `~/Projects/.tix-wt`); otherwise work on a branch with a PR to main. In a tix run, run `tix claim <id>`; it prints your steps. Coordinators: `tix procedure coordinator --project ELAU`.
-<!-- tix:agents:end -->
